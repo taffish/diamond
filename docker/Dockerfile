@@ -1,0 +1,112 @@
+ARG DIAMOND_VERSION=2.2.1
+ARG DIAMOND_BINARY_SHA256=b63dc0406d057a6654af2826739380dccd0bcae0372f299a488ef8153b0f4595
+ARG DIAMOND_SOURCE_SHA256=36a70540039c50e4afa1d36587eb80d1a85113288c2a49731cdaaf90e3de7d02
+ARG DIAMOND_IMAGE_PLATFORM=linux/amd64
+
+FROM --platform=${DIAMOND_IMAGE_PLATFORM} debian:12-slim AS builder
+
+ARG DIAMOND_VERSION
+ARG DIAMOND_BINARY_SHA256
+ARG DIAMOND_SOURCE_SHA256
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN set -eux; \
+    for attempt in 1 2 3 4 5; do \
+      if apt-get -o Acquire::Retries=5 update && \
+        apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+          ca-certificates \
+          curl \
+          tar; then \
+        break; \
+      fi; \
+      if [ "$attempt" = 5 ]; then exit 1; fi; \
+      rm -rf /var/lib/apt/lists/*; \
+      sleep 5; \
+    done; \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /tmp/build
+
+RUN set -eux; \
+    curl --http1.1 -fSL --retry 5 --retry-delay 5 --retry-all-errors \
+      "https://github.com/bbuchfink/diamond/releases/download/v${DIAMOND_VERSION}/diamond-linux64.tar.gz" \
+      -o diamond-linux64.tar.gz; \
+    echo "${DIAMOND_BINARY_SHA256}  diamond-linux64.tar.gz" | sha256sum -c -; \
+    mkdir binary; \
+    tar -xzf diamond-linux64.tar.gz -C binary; \
+    install -D -m 0755 binary/diamond /opt/diamond/bin/diamond; \
+    /opt/diamond/bin/diamond version | grep -Fx "diamond version ${DIAMOND_VERSION}" >/dev/null; \
+    curl --http1.1 -fSL --retry 5 --retry-delay 5 --retry-all-errors \
+      "https://github.com/bbuchfink/diamond/archive/refs/tags/v${DIAMOND_VERSION}.tar.gz" \
+      -o diamond-source.tar.gz; \
+    echo "${DIAMOND_SOURCE_SHA256}  diamond-source.tar.gz" | sha256sum -c -; \
+    mkdir source; \
+    tar -xzf diamond-source.tar.gz -C source --strip-components=1; \
+    mkdir -p \
+      /opt/diamond/share/doc/diamond \
+      /opt/diamond/share/licenses/diamond; \
+    cp source/README.md source/CITATION.cff source/TRADEMARKS source/src/ChangeLog /opt/diamond/share/doc/diamond/; \
+    cp source/LICENSE /opt/diamond/share/licenses/diamond/LICENSE
+
+FROM --platform=${DIAMOND_IMAGE_PLATFORM} debian:12-slim
+
+LABEL maintainer="taffish@163.com"
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN set -eux; \
+    for attempt in 1 2 3 4 5; do \
+      if apt-get -o Acquire::Retries=5 update && \
+        apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
+          ca-certificates; then \
+        break; \
+      fi; \
+      if [ "$attempt" = 5 ]; then exit 1; fi; \
+      rm -rf /var/lib/apt/lists/*; \
+      sleep 5; \
+    done; \
+    rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /opt/diamond/bin/diamond /usr/local/bin/diamond
+COPY --from=builder /opt/diamond/share/doc/diamond/ /usr/local/share/doc/diamond/
+COPY --from=builder /opt/diamond/share/licenses/diamond/ /usr/local/share/licenses/diamond/
+
+RUN set -eux; \
+    command -v diamond; \
+    diamond version | grep -Fx "diamond version 2.2.1" >/dev/null; \
+    diamond help | grep -F "Syntax: diamond COMMAND [OPTIONS]" >/dev/null; \
+    diamond help | grep -F "blastp" >/dev/null; \
+    diamond help | grep -F "linclust" >/dev/null; \
+    { diamond blastp 2>&1 || true; } | grep -F "Missing parameter: database file" >/dev/null; \
+    { diamond linclust 2>&1 || true; } | grep -F -- "--cluster-steps" >/dev/null; \
+    { diamond view 2>&1 || true; } | grep -F "requires a DAA" >/dev/null; \
+    ldd /usr/local/bin/diamond; \
+    ! ldd /usr/local/bin/diamond | grep -F "not found"
+
+RUN set -eux; \
+    mkdir -p /tmp/diamond-check; \
+    cd /tmp/diamond-check; \
+    printf '>ref1\nMKTAYIAKQRQISFVKSHFSRQDILDLWIYHTQGYFPDWQNYTPGPGIRYPL\n>ref2\nGILGYTEHQVVSSDFNSDTHSLSNISVQGDLNFVVDKDLRDTFQKLTNAK\n' > ref.faa; \
+    printf '>q1\nMKTAYIAKQRQISFVKSHFSRQDILDLWIYHTQGYFPDWQNYTPGPGIRYPL\n' > query.faa; \
+    diamond makedb --in ref.faa -d ref --threads 1 >/tmp/diamond-makedb.log 2>&1; \
+    test -s ref.dmnd; \
+    diamond dbinfo -d ref.dmnd > dbinfo.txt; \
+    grep -F "Database" dbinfo.txt >/dev/null; \
+    diamond blastp -d ref -q query.faa -o hits.tsv --threads 1 --max-target-seqs 1 --evalue 100 --outfmt 6 qseqid sseqid pident length evalue bitscore >/tmp/diamond-blastp.log 2>&1; \
+    test -s hits.tsv; \
+    grep -F "q1" hits.tsv >/dev/null; \
+    grep -F "ref1" hits.tsv >/dev/null; \
+    printf '>dna1\nATGAAAACCGCTTACATTGCTAAACAAAGACAAATTTCCTTCGTGAAATCCCATTTC\n' > dna.fa; \
+    diamond blastx -d ref -q dna.fa -o blastx.tsv --threads 1 --min-orf 1 --max-target-seqs 1 --evalue 100 --outfmt 6 qseqid sseqid >/tmp/diamond-blastx.log 2>&1; \
+    grep -F "dna1" blastx.tsv >/dev/null; \
+    diamond linclust -d ref.faa -o clusters.tsv --threads 1 --approx-id 90 -M 128M >/tmp/diamond-linclust.log 2>&1; \
+    test -s clusters.tsv; \
+    grep -F "ref1" clusters.tsv >/dev/null; \
+    cd /; \
+    rm -rf /tmp/diamond-check
+
+WORKDIR /root
+
+ENV TAFFISH_ENV=TAFFISH
+ENV TAFFISH_NAME=diamond
