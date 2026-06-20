@@ -5,8 +5,8 @@ protein sequence aligner for BLAST-like protein search, translated
 DNA-to-protein search, DIAMOND database creation, DAA archive handling, and
 protein clustering.
 
-This repository packages upstream DIAMOND release `2.2.1` as the TAFFISH
-package `2.2.1-r1`.
+This repository packages upstream DIAMOND release `2.2.2` as the TAFFISH
+package `2.2.2-r1`.
 
 ## Installation
 
@@ -20,7 +20,7 @@ taf install diamond
 Install the exact release:
 
 ```sh
-taf install diamond 2.2.1-r1
+taf install diamond 2.2.2-r1
 ```
 
 For local testing before the app is published to the public index:
@@ -93,12 +93,10 @@ taf-diamond diamond view -a matches.daa -o matches.tsv
 ```
 
 For portable, simple workflows, direct tabular output with `--outfmt 6` is the
-recommended default. The upstream `view` command is included, but in local
-Docker validation of DIAMOND `2.2.1` on arm64 and amd64 emulation, converting
-tiny synthetic DAA files triggered an upstream segmentation fault. The smoke
-tests therefore verify the `view` command surface but do not assert DAA
-conversion. If your workflow depends on `.daa` archives, validate that path on
-your target runtime before using it in production.
+recommended default. DIAMOND `2.2.2` includes an upstream fix for a `view`
+workflow crash present in earlier 2.2.x releases, and this TAFFISH package now
+checks a tiny DAA archive plus `diamond view` conversion in Docker validation
+and smoke.
 
 Inspect or extract sequences from a DIAMOND database:
 
@@ -151,16 +149,16 @@ manual for the complete option list.
 ```text
 name: diamond
 command: taf-diamond
-version: 2.2.1-r1
+version: 2.2.2-r1
 kind: tool
-image: ghcr.io/taffish/diamond:2.2.1-r1
-upstream release: v2.2.1
+image: ghcr.io/taffish/diamond:2.2.2-r1
+upstream release: v2.2.2
 ```
 
 ## Container
 
 The container image is built from `docker/Dockerfile`. It starts from
-`debian:12-slim`, downloads the official upstream `v2.2.1` `diamond-linux64`
+`debian:12-slim`, downloads the official upstream `v2.2.2` `diamond-linux64`
 binary archive from GitHub, verifies it with a pinned sha256 checksum, and
 keeps the upstream binary plus documentation/license files extracted from the
 matching source tarball.
@@ -177,10 +175,9 @@ glibc runtime libraries present in Debian. It does not require Python, R, Perl,
 or external bioinformatics helper executables for the core workflows tested
 here.
 
-The official `diamond-linux64` binary is used as released by upstream. In local
-validation, its `--compress zstd` path reported that the executable was not
-compiled with ZStd support, so do not rely on ZStd-compressed DIAMOND output in
-this package unless you validate that path on your target runtime.
+The official `diamond-linux64` binary is used as released by upstream. Local
+Docker validation for this release also exercised a minimal `--compress zstd`
+search path.
 
 This package intentionally provides the normal upstream DIAMOND executable and
 does not add a custom TAFFISH entrypoint. The upstream command surface includes
@@ -191,7 +188,7 @@ commands.
 The image is the official upstream CPU `linux64` build. DIAMOND does not
 require GPU runtime options for the workflows packaged here. This release is
 native `linux/amd64` only because upstream does not publish a matching official
-Linux arm64 binary for `v2.2.1`. The TAFFISH wrapper requests
+Linux arm64 binary for `v2.2.2`. The TAFFISH wrapper requests
 `--platform linux/amd64` for Docker and Podman, so Apple Silicon and other
 arm64 hosts can still use the package through Docker/Podman amd64 emulation.
 Do not interpret that as native arm64 support.
@@ -199,7 +196,7 @@ Do not interpret that as native arm64 support.
 The official binary does not enable the upstream `EXTRA` development command
 set, so development-only commands such as `blastn`, `random-seqs`, or
 `smith-waterman` are outside this TAFFISH package. In upstream DIAMOND
-`2.2.1`, some clustering maintenance commands are still listed but report that
+`2.2.2`, some clustering maintenance commands are still listed but report that
 they were temporarily removed; this package preserves that upstream behavior
 rather than wrapping around it.
 
@@ -213,9 +210,9 @@ The TAFFISH metadata declares a Docker smoke check:
 
 ```text
 exist: diamond, sh
-test:  diamond version reports 2.2.1
+test:  diamond version reports 2.2.2
 test:  top-level help plus blastp, linclust, and view option surfaces are available
-test:  makedb, dbinfo, and a tiny blastp search produce a tabular hit
+test:  makedb, dbinfo, blastp, DAA writing, and diamond view conversion work
 test:  a tiny blastx translated search produces a tabular hit
 test:  a tiny linclust clustering run produces a cluster table
 ```
@@ -223,8 +220,8 @@ test:  a tiny linclust clustering run produces a cluster table
 During TAFFISH Hub indexing, this smoke metadata verifies that the published
 image exposes the expected command surface, reports the pinned upstream
 version, includes the runtime pieces used by common workflows, and can run
-representative local database, search, translated search, and clustering tasks.
-It does not download remote databases, assert DAA conversion, or exhaustively
+representative local database, search, DAA conversion, translated search, and
+clustering tasks. It does not download remote databases or exhaustively
 validate every DIAMOND option.
 
 Each smoke command is self-contained because the public index runs every
@@ -235,7 +232,7 @@ files created by a previous entry.
 
 ```text
 source:  https://github.com/bbuchfink/diamond
-release: https://github.com/bbuchfink/diamond/releases/tag/v2.2.1
+release: https://github.com/bbuchfink/diamond/releases/tag/v2.2.2
 license: GPL-3.0-or-later
 ```
 

@@ -1,6 +1,6 @@
-ARG DIAMOND_VERSION=2.2.1
-ARG DIAMOND_BINARY_SHA256=b63dc0406d057a6654af2826739380dccd0bcae0372f299a488ef8153b0f4595
-ARG DIAMOND_SOURCE_SHA256=36a70540039c50e4afa1d36587eb80d1a85113288c2a49731cdaaf90e3de7d02
+ARG DIAMOND_VERSION=2.2.2
+ARG DIAMOND_BINARY_SHA256=5aa20fde9e44611cc93148e5af5dac619b2fe1cfcd2ecdb1b12c5e3e5ed61028
+ARG DIAMOND_SOURCE_SHA256=35cb389dad7326515267b21a04256382853754d32b48eae6fd8a56fbb191e1c6
 ARG DIAMOND_IMAGE_PLATFORM=linux/amd64
 
 FROM --platform=${DIAMOND_IMAGE_PLATFORM} debian:12-slim AS builder
@@ -53,6 +53,8 @@ FROM --platform=${DIAMOND_IMAGE_PLATFORM} debian:12-slim
 
 LABEL maintainer="taffish@163.com"
 
+ARG DIAMOND_VERSION
+
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN set -eux; \
@@ -74,7 +76,7 @@ COPY --from=builder /opt/diamond/share/licenses/diamond/ /usr/local/share/licens
 
 RUN set -eux; \
     command -v diamond; \
-    diamond version | grep -Fx "diamond version 2.2.1" >/dev/null; \
+    diamond version | grep -Fx "diamond version ${DIAMOND_VERSION}" >/dev/null; \
     diamond help | grep -F "Syntax: diamond COMMAND [OPTIONS]" >/dev/null; \
     diamond help | grep -F "blastp" >/dev/null; \
     diamond help | grep -F "linclust" >/dev/null; \
@@ -97,6 +99,12 @@ RUN set -eux; \
     test -s hits.tsv; \
     grep -F "q1" hits.tsv >/dev/null; \
     grep -F "ref1" hits.tsv >/dev/null; \
+    diamond blastp -d ref -q query.faa -a matches --threads 1 --max-target-seqs 1 --evalue 100 >/tmp/diamond-daa.log 2>&1; \
+    test -s matches.daa; \
+    diamond view -a matches.daa -o view.tsv >/tmp/diamond-view.log 2>&1; \
+    test -s view.tsv; \
+    grep -F "q1" view.tsv >/dev/null; \
+    grep -F "ref1" view.tsv >/dev/null; \
     printf '>dna1\nATGAAAACCGCTTACATTGCTAAACAAAGACAAATTTCCTTCGTGAAATCCCATTTC\n' > dna.fa; \
     diamond blastx -d ref -q dna.fa -o blastx.tsv --threads 1 --min-orf 1 --max-target-seqs 1 --evalue 100 --outfmt 6 qseqid sseqid >/tmp/diamond-blastx.log 2>&1; \
     grep -F "dna1" blastx.tsv >/dev/null; \
