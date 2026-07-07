@@ -1,4 +1,4 @@
-taf-diamond 2.2.2-r1
+taf-diamond 2.2.3-r1
 
 TAFFISH wrapper for DIAMOND, a fast BLAST-like protein aligner for protein
 search, translated DNA-to-protein search, DIAMOND databases, DAA archive
@@ -33,6 +33,7 @@ Examples:
   taf-diamond diamond dbinfo -d proteins.dmnd
   taf-diamond diamond getseq -d proteins.dmnd -o proteins.from-db.faa
   taf-diamond diamond linclust -d proteins.faa -o clusters.tsv --threads 8 --approx-id 90
+  taf-diamond diamond linclust -d proteins.faa -o clusters.tsv --reps reps.faa --threads 8 --approx-id 90
   taf-diamond diamond cluster -d proteins.faa -o clusters.tsv --threads 8
 
 Common commands:
@@ -44,29 +45,30 @@ Notes:
   blastx, makedb, view, or linclust. Do not use taf-diamond blastp ... as the
   normal form; command mode would treat blastp as an executable.
   The -- separator is mainly for option-leading top-level DIAMOND arguments.
-  This image uses the official upstream DIAMOND v2.2.2 linux64 CPU binary.
+  This image uses the official upstream DIAMOND v2.2.3 linux64 CPU binary.
   It does not require GPU runtime options.
   The package is native linux/amd64 only. On arm64 Docker or Podman hosts,
   the wrapper requests --platform linux/amd64 so it can run through amd64
   emulation. This is not native arm64 support.
   Direct --outfmt 6 tabular output is the recommended portable default.
-  DIAMOND 2.2.2 includes an upstream fix for a 2.2.x view workflow crash, and
-  this package smoke-tests tiny DAA writing plus diamond view conversion.
+  This package smoke-tests tiny DAA writing plus diamond view conversion.
   The official diamond-linux64 binary is used as released by upstream. Local
-  Docker validation also checked a minimal --compress zstd search path.
+  Docker validation and smoke also check a minimal --compress zstd search path.
+  DIAMOND 2.2.3 changes clustering defaults to BLAST-like compositional matrix
+  adjustment and conservative SEG masking, and adds options such as --reps,
+  --taxdump, --masking seg-all, --symmetrize-evalue, and --fpu-compat.
   Development-only upstream EXTRA commands such as blastn, random-seqs, and
   smith-waterman are not enabled in this package.
-  In upstream DIAMOND 2.2.2, some clustering maintenance commands are listed
-  but report that they were temporarily removed; this package preserves that
-  upstream behavior.
+  If an upstream maintenance command is listed but unavailable in the official
+  binary, this package preserves that upstream behavior.
 
 Container:
-  image: ghcr.io/taffish/diamond:2.2.2-r1
+  image: ghcr.io/taffish/diamond:2.2.3-r1
   platforms: linux/amd64
-  upstream release: v2.2.2
+  upstream release: v2.2.3
 
 Upstream:
   source:  https://github.com/bbuchfink/diamond
-  release: v2.2.2
+  release: v2.2.3
   license: GPL-3.0-or-later
   citation: Buchfink et al. 2021; Buchfink et al. 2026

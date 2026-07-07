@@ -1,6 +1,6 @@
-ARG DIAMOND_VERSION=2.2.2
-ARG DIAMOND_BINARY_SHA256=5aa20fde9e44611cc93148e5af5dac619b2fe1cfcd2ecdb1b12c5e3e5ed61028
-ARG DIAMOND_SOURCE_SHA256=35cb389dad7326515267b21a04256382853754d32b48eae6fd8a56fbb191e1c6
+ARG DIAMOND_VERSION=2.2.3
+ARG DIAMOND_BINARY_SHA256=bd75ff7c089debc1c2a7ed1bce4f7bc43e8f7a52d02cdc5aa7be2df70ae03d14
+ARG DIAMOND_SOURCE_SHA256=6199f96b294adcc2f4fde72deaa5757cb5b4ab4657c0d84c866047a70031742e
 ARG DIAMOND_IMAGE_PLATFORM=linux/amd64
 
 FROM --platform=${DIAMOND_IMAGE_PLATFORM} debian:12-slim AS builder
@@ -82,6 +82,7 @@ RUN set -eux; \
     diamond help | grep -F "linclust" >/dev/null; \
     { diamond blastp 2>&1 || true; } | grep -F "Missing parameter: database file" >/dev/null; \
     { diamond linclust 2>&1 || true; } | grep -F -- "--cluster-steps" >/dev/null; \
+    { diamond linclust 2>&1 || true; } | grep -F -- "--reps" >/dev/null; \
     { diamond view 2>&1 || true; } | grep -F "requires a DAA" >/dev/null; \
     ldd /usr/local/bin/diamond; \
     ! ldd /usr/local/bin/diamond | grep -F "not found"
@@ -99,6 +100,8 @@ RUN set -eux; \
     test -s hits.tsv; \
     grep -F "q1" hits.tsv >/dev/null; \
     grep -F "ref1" hits.tsv >/dev/null; \
+    diamond blastp -d ref -q query.faa -o hits-zstd.tsv.zst --compress zstd --threads 1 --max-target-seqs 1 --evalue 100 --outfmt 6 qseqid sseqid >/tmp/diamond-zstd.log 2>&1; \
+    test -s hits-zstd.tsv.zst; \
     diamond blastp -d ref -q query.faa -a matches --threads 1 --max-target-seqs 1 --evalue 100 >/tmp/diamond-daa.log 2>&1; \
     test -s matches.daa; \
     diamond view -a matches.daa -o view.tsv >/tmp/diamond-view.log 2>&1; \
@@ -108,9 +111,11 @@ RUN set -eux; \
     printf '>dna1\nATGAAAACCGCTTACATTGCTAAACAAAGACAAATTTCCTTCGTGAAATCCCATTTC\n' > dna.fa; \
     diamond blastx -d ref -q dna.fa -o blastx.tsv --threads 1 --min-orf 1 --max-target-seqs 1 --evalue 100 --outfmt 6 qseqid sseqid >/tmp/diamond-blastx.log 2>&1; \
     grep -F "dna1" blastx.tsv >/dev/null; \
-    diamond linclust -d ref.faa -o clusters.tsv --threads 1 --approx-id 90 -M 128M >/tmp/diamond-linclust.log 2>&1; \
+    diamond linclust -d ref.faa -o clusters.tsv --reps reps.faa --threads 1 --approx-id 90 -M 128M >/tmp/diamond-linclust.log 2>&1; \
     test -s clusters.tsv; \
+    test -s reps.faa; \
     grep -F "ref1" clusters.tsv >/dev/null; \
+    grep -F ">ref1" reps.faa >/dev/null; \
     cd /; \
     rm -rf /tmp/diamond-check
 
