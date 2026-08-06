@@ -1,7 +1,7 @@
-ARG DIAMOND_VERSION=2.2.4
-ARG DIAMOND_BUILD=184
-ARG DIAMOND_BINARY_SHA256=b974b61a4e46c2113cf837dacdedf7ae7c78f3d4a6e558e654f0869647317975
-ARG DIAMOND_SOURCE_SHA256=11c593677b67ef541095122c243eed384bb9933da12fffc676ad7b35a3e4dc44
+ARG DIAMOND_VERSION=2.2.5
+ARG DIAMOND_BUILD=185
+ARG DIAMOND_BINARY_SHA256=5b0d592ae46bb9935458c2660bfb543fa6227e9788b44c5d9eeb84d3c2c18b10
+ARG DIAMOND_SOURCE_SHA256=ca58297af1c60e02a36363f11d161a27f5bd4fed8b172cc56fab65805f37056a
 ARG DIAMOND_IMAGE_PLATFORM=linux/amd64
 
 FROM --platform=${DIAMOND_IMAGE_PLATFORM} debian:12-slim AS builder
@@ -86,6 +86,10 @@ RUN set -eux; \
     diamond help | grep -F "linclust" >/dev/null; \
     { diamond blastp 2>&1 || true; } | grep -F "Missing parameter: database file" >/dev/null; \
     { diamond blastp 2>&1 || true; } | grep -F -- "--self" >/dev/null; \
+    { diamond blastp 2>&1 || true; } | grep -F -- "--reseek-diags" >/dev/null; \
+    { diamond blastp 2>&1 || true; } | grep -F -- "--reseek-xdrop" >/dev/null; \
+    { diamond blastp 2>&1 || true; } | grep -F -- "--word-threshold" >/dev/null; \
+    { diamond blastp 2>&1 || true; } | grep -F -- "--double-hit-window" >/dev/null; \
     { diamond linclust 2>&1 || true; } | grep -F -- "--cluster-steps" >/dev/null; \
     { diamond linclust 2>&1 || true; } | grep -F -- "--reps" >/dev/null; \
     { diamond linclust 2>&1 || true; } | grep -F -- "--single-step" >/dev/null; \
