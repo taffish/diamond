@@ -1,0 +1,233 @@
+#!/usr/bin/python3
+"""Fresh offline functional probes with synthetic, non-biological fixtures."""
+import gzip
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import random
+import re
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+rng = random.Random(227)
+P1, P2 = [''.join(rng.choices('ACDEFGHIKLMNPQRSTVWY', k=180)) for _ in range(2)]
+CODONS = dict(zip('ACDEFGHIKLMNPQRSTVWY',
+    'GCT TGT GAT GAA TTT GGT CAT ATT AAA CTG ATG AAT CCT CAA CGT TCT ACT GTT TGG TAT'.split()))
+LAST_COMMAND = ('not-started', '', 0)
+
+
+def require(ok, message):
+    if not ok:
+        stage, output, code = LAST_COMMAND
+        print(f'diamond-smoke: last-command stage={stage} exit={code}', file=sys.stderr)
+        print('\n'.join(output.splitlines()[-100:]), file=sys.stderr)
+        raise ValueError(message)
+
+
+def run(stage, *argv, fail=False):
+    global LAST_COMMAND
+    result = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    LAST_COMMAND = (stage, result.stdout, result.returncode)
+    if (result.returncode != 0) != fail:
+        print(f'diamond-smoke: stage={stage} exit={result.returncode}', file=sys.stderr)
+        print('\n'.join(result.stdout.splitlines()[-100:]), file=sys.stderr)
+        raise SystemExit(result.returncode if result.returncode > 0 else (1 if result.returncode == 0 else 128 - result.returncode))
+    return result.stdout
+
+
+def fixture():
+    Path('ref.faa').write_text(f'>ref1 synthetic full header\n{P1}\n>ref1_copy copied synthetic header\n{P1}\n>ref2 independent synthetic header\n{P2}\n')
+    Path('query.faa').write_text(f'>q1 synthetic query\n{P1}\n')
+
+
+def db():
+    fixture()
+    run('makedb', 'diamond', 'makedb', '--in', 'ref.faa', '-d', 'ref', '--threads', '1')
+    require(Path('ref.dmnd').stat().st_size > 0, 'empty database')
+
+
+def hits(path, *markers):
+    text = Path(path).read_text()
+    require(all(marker in text for marker in markers), 'missing result markers: ' + str(path))
+
+
+def resource_fixture():
+    source = Path('source'); source.mkdir()
+    (source / 'proteins.faa').write_text(f'>SYNTH001.1 synthetic fixture\n{P1}\n')
+    (source / 'taxonmap.tsv').write_text('accession\taccession.version\ttaxid\tgi\nSYNTH001\tSYNTH001.1\t42\t0\n')
+    nodes = ''.join(f'{node}\t|\t1\t|\t{rank}\t|\t\t|\t0\t|\t0\t|\t1\t|\t0\t|\t0\t|\t0\t|\t0\t|\t0\t|\t\t|\n' for node, rank in [(1, 'no rank'), (42, 'species')])
+    names = '1\t|\troot\t|\t\t|\tscientific name\t|\n42\t|\tSynthetic fixture\t|\t\t|\tscientific name\t|\n'
+    with tarfile.open(source / 'taxdump.tar.gz', 'w:gz') as archive:
+        for name, data in [('nodes.dmp', nodes), ('names.dmp', names)]:
+            member = tarfile.TarInfo(name); member.size = len(data.encode())
+            archive.addfile(member, io.BytesIO(data.encode()))
+    files = [dict(name=p.name, url='https://example.invalid/synthetic/' + p.name,
+                  sha256=hashlib.sha256(p.read_bytes()).hexdigest(), size=p.stat().st_size,
+                  **({'extract': ['nodes.dmp', 'names.dmp']} if p.suffix == '.gz' else {}))
+             for p in sorted(source.iterdir())]
+    recipe = dict(schema='taffish.diamond.recipe.v1', id='synthetic', version='1',
+                  source='urn:taffish:synthetic-fixture', license='Synthetic engineering fixture, CC0-1.0.', files=files,
+                  makedb=dict(input='proteins.faa', taxonmap='taxonmap.tsv', taxonnodes='nodes.dmp', taxonnames='names.dmp'))
+    Path('recipe.json').write_text(json.dumps(recipe))
+    return recipe
+
+
+def main(mode):
+    if mode == 'identity':
+        require(run('version', 'diamond', 'version').strip() == 'diamond version 2.2.7', 'wrong runtime version')
+        require('diamond v2.2.7.187' in run('banner', 'diamond', 'help'), 'wrong build banner')
+        require(run('helper-version', 'diamond-db', '--version').strip() == 'diamond-db 2.2.7-r1', 'wrong helper version')
+    elif mode == 'interfaces':
+        help_text = run('help', 'diamond', 'help')
+        require(all(word in help_text for word in ('makedb', 'blastp', 'blastx', 'linclust', 'cluster', 'countdistinct')), 'incomplete command surface')
+        usage = run('blastp-usage', 'diamond', 'blastp', fail=True)
+        require(all(word in usage for word in ('--self', '--reseek-diags', '--no-reorder', '--no-mempool', '--anchored-swipe')), 'search options missing')
+        usage = run('linclust-usage', 'diamond', 'linclust', fail=True)
+        require('--reps' in usage and '--linclust-minichunk' in usage, 'clustering options missing')
+        require('requires a DAA' in run('view-usage', 'diamond', 'view', fail=True), 'missing view diagnostic')
+        run('db-helper-help', 'diamond-db', '--help')
+    elif mode == 'buildtime':
+        db()
+        run('tiny-protein', 'diamond', 'blastp', '-d', 'ref', '-q', 'query.faa', '-o', 'hits.tsv',
+            '--threads', '1', '--max-target-seqs', '1', '--outfmt', '6', 'qseqid', 'sseqid')
+        hits('hits.tsv', 'q1', 'ref1')
+    elif mode == 'protein':
+        db()
+        require('Database' in run('dbinfo', 'diamond', 'dbinfo', '-d', 'ref.dmnd'), 'dbinfo failed')
+        base = ['diamond', 'blastp', '-d', 'ref', '-q', 'query.faa', '--threads', '1', '--max-target-seqs', '1']
+        for label, options in [('plain', []), ('sensitive', ['--very-sensitive']),
+              ('reseek', ['--reseek-diags', '--reseek-xdrop', '20', '--word-threshold', '10', '--double-hit-window', '40', '--no-reorder', '--no-mempool'])]:
+            run(label, *base, '-o', label + '.tsv', *options)
+            hits(label + '.tsv', 'q1', 'ref1')
+        run('upstream-zstd-boundary', *base, '-o', 'upstream.zst', '--compress', 'zstd')
+        require(Path('upstream.zst').read_bytes().startswith(b'q1\t'), 'official binary zstd boundary changed; review packaging')
+        print('KNOWN_BUILD_LIMITATION: official Linux64 --compress zstd writes plain text; '
+              'use the packaged zstd command separately, or --compress 1 for gzip.')
+        run('packaged-zstd-output', 'zstd', '-q', 'plain.tsv', '-o', 'verified.zst')
+        require(Path('verified.zst').read_bytes().startswith(bytes.fromhex('28b52ffd')), 'zstd magic absent')
+        require(run('packaged-zstd-read', 'zstd', '-dc', 'verified.zst') == Path('plain.tsv').read_text(), 'zstd round trip')
+        run('gzip-output', *base, '-o', 'hits.gz', '--compress', '1')
+        with gzip.open('hits.gz', 'rt') as compressed:
+            require('q1' in compressed.read(), 'invalid gzip output')
+        with gzip.open('query.faa.gz', 'wt') as output:
+            output.write(Path('query.faa').read_text())
+        run('gzip-input', 'diamond', 'blastp', '-d', 'ref', '-q', 'query.faa.gz', '-o', 'gzip.tsv', '--threads', '1')
+        hits('gzip.tsv', 'q1')
+        run('daa-output', *base, '-a', 'matches')
+        run('daa-view', 'diamond', 'view', '-a', 'matches.daa', '-o', 'view.tsv')
+        hits('view.tsv', 'q1', 'ref1')
+        run('getseq', 'diamond', 'getseq', '-d', 'ref', '-o', 'extract.faa')
+        require(P1 in Path('extract.faa').read_text().replace('\n', ''), 'getseq sequence absent')
+    elif mode == 'anchored-boundary':
+        db()
+        base = ['diamond', 'blastp', '-d', 'ref', '-q', 'query.faa', '--threads', '1', '--max-target-seqs', '1']
+        run('ordinary-default-output', *base, '-o', 'ordinary.tsv')
+        hits('ordinary.tsv', 'q1', 'ref1')
+        run('anchored-coordinates', *base, '--anchored-swipe', '-o', 'coords.tsv',
+            '--outfmt', '6', 'qseqid', 'sseqid', 'qstart', 'qend')
+        columns = Path('coords.tsv').read_text().strip().split('\t')
+        require(len(columns) == 4 and columns[0] == 'q1' and columns[1].startswith('ref1')
+                and columns[2:] == ['1', '180'], 'anchored coordinate-only path failed')
+        # Maintainer accepted preserving the official binary with this old limitation.
+        # This is a negative boundary receipt, never a claim of correct alignment output.
+        run('known-upstream-default-traceback', *base, '--anchored-swipe', '-o', 'known-empty.tsv')
+        require(Path('known-empty.tsv').stat().st_size == 0, 'known upstream boundary changed; review release contract')
+        print('KNOWN_UPSTREAM_LIMITATION: anchored-swipe + default 12-column output is empty; '
+              'do not use that combination. Ordinary search and coordinate-only output passed.')
+    elif mode == 'translated':
+        db()
+        dna = ''.join(CODONS[letter] for letter in P1)
+        Path('dna.fa').write_text('>dna1\n' + dna + '\n')
+        Path('dna.fastq').write_text('@dna_fastq descriptive synthetic title\n' + dna + '\n+\n' + 'I' * len(dna) + '\n')
+        for filename in ['dna.fa', 'dna.fastq']:
+            run('blastx-' + filename, 'diamond', 'blastx', '-d', 'ref', '-q', filename, '-o', filename + '.tsv',
+                '--threads', '1', '--max-target-seqs', '1', '--outfmt', '6', 'qseqid', 'qtitle', 'sseqid')
+            hits(filename + '.tsv', 'ref1')
+        hits('dna.fastq.tsv', 'dna_fastq descriptive synthetic title')
+        require(len(Path('dna.fastq.tsv').read_text().splitlines()) == 1, 'FASTQ qtitle newline regression')
+    elif mode == 'clustering':
+        fixture()
+        results = []
+        original = {record.splitlines()[0]: ''.join(record.splitlines()[1:]) for record in Path('ref.faa').read_text().split('>')[1:]}
+        for workflow, threads in [('linclust', 1), ('linclust', 4), ('cluster', 1)]:
+            stem = workflow + str(threads)
+            extra = ['--linclust-minichunk', '1K'] if workflow == 'linclust' else []
+            run(stem, 'diamond', workflow, '-d', 'ref.faa', '-o', stem + '.tsv', '--reps', stem + '.faa',
+                '--threads', str(threads), '--approx-id', '90', '-M', '128M', *extra)
+            representatives = {record.splitlines()[0]: ''.join(record.splitlines()[1:])
+                               for record in Path(stem + '.faa').read_text().split('>')[1:]}
+            require(len(representatives) == 2 and all(name in original and original[name] == seq
+                    for name, seq in representatives.items()), 'representatives/full FASTA titles incorrect')
+            hits(stem + '.tsv', 'ref1', 'ref1_copy', 'ref2')
+            results.append(sorted(Path(stem + '.tsv').read_text().splitlines()))
+        require(results[0] == results[1], 'thread-dependent linclust result')
+        count = run('countdistinct', 'diamond', 'countdistinct', '--in', 'ref.faa', '--threads', '1', '-M', '128M')
+        match = re.search(r'Distinct sequences \(estimate\): ([0-9.]+)', count)
+        require('Sequences: 3' in count and match and 1.9 < float(match[1]) < 2.1, 'distinct sequence count')
+    elif mode == 'self':
+        db()
+        run('self', 'diamond', 'blastp', '-d', 'ref', '--self', '-o', 'self.tsv', '--threads', '1',
+            '--max-target-seqs', '1', '--outfmt', '6', 'qseqid', 'sseqid')
+        hits('self.tsv', 'ref1', 'ref1_copy')
+    elif mode in ('taxonomy', 'resources'):
+        recipe = resource_fixture()
+        root = Path('installed').absolute(); root.mkdir(mode=0o755)
+        argv = ['diamond-db', 'install', '--recipe', 'recipe.json', '--db-root', str(root),
+                '--source-dir', 'source', '--rights-reviewed', '--reserve-gb', '0']
+        plan = json.loads(run('dry-run', *argv, '--dry-run'))
+        require(not plan['network'] and not list(root.iterdir()), 'dry-run side effect')
+        run('install', *argv)
+        leaf = root / 'synthetic--1'
+        verify = ['diamond-db', 'verify', '--db-root', str(root), '--id', 'synthetic--1']
+        run('verify', *verify)
+        if mode == 'taxonomy':
+            Path('query.faa').write_text(f'>query\n{P1}\n')
+            run('taxonomy', 'diamond', 'blastp', '-d', str(leaf / 'reference.dmnd'), '-q', 'query.faa', '-o', 'taxonomy.tsv',
+                '--taxdump', str(leaf), '--taxonlist', '42', '--threads', '1', '--outfmt', '6', 'qseqid', 'sseqid', 'staxids', 'sscinames')
+            hits('taxonomy.tsv', 'SYNTH001.1', '42', 'Synthetic fixture')
+        else:
+            before = (leaf / 'manifest.json').read_bytes()
+            require('already complete:' in run('idempotent', *argv), 'idempotence')
+            require(before == (leaf / 'manifest.json').read_bytes(), 'manifest changed')
+            root.chmod(0o777)
+            require('group/world writable' in run('unsafe-root', *argv, fail=True), 'unsafe root accepted')
+            root.chmod(0o755)
+            (leaf / 'reference.dmnd').chmod(0o666)
+            require('permission drift' in run('bad-mode', *verify, fail=True), 'permission drift accepted')
+            (leaf / 'reference.dmnd').chmod(0o644)
+            (leaf / 'extra').touch()
+            require('unexpected' in run('extra-file', *verify, fail=True), 'extra files accepted')
+            (leaf / 'extra').unlink()
+            (leaf / 'reference.dmnd').write_bytes(b'corrupt')
+            require('checksum/size mismatch' in run('corruption', *verify, fail=True), 'corruption accepted')
+            run('no-overwrite', *argv, fail=True)
+            recipe['version'] = '2'; Path('recipe2.json').write_text(json.dumps(recipe))
+            other = argv.copy(); other[other.index('--recipe') + 1] = 'recipe2.json'
+            (root / '.install.lock').mkdir(mode=0o700)
+            require('lock exists' in run('lock', *other, fail=True), 'lock bypass')
+            (root / '.install.lock').rmdir()
+            recipe['files'][0]['sha256'] = '0' * 64
+            Path('recipe2.json').write_text(json.dumps(recipe))
+            require('checksum/size mismatch' in run('bad-checksum', *other, fail=True), 'bad checksum accepted')
+            require(not (root / 'synthetic--2').exists(), 'partial member exposed')
+            recipe['id'] = '../escape'; Path('recipe2.json').write_text(json.dumps(recipe))
+            require('unsafe' in run('bad-ID', *other, fail=True), 'unsafe ID accepted')
+            require(not (root / '.install.lock').exists(), 'lock leaked')
+            require(not list(root.glob('*.stage-*')), 'staging leaked')
+    else:
+        raise ValueError('unknown mode: ' + mode)
+    print('diamond-smoke: stage=' + mode + ' PASS')
+
+
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory(prefix='taf-diamond-', dir='/tmp') as scratch:
+        os.chdir(scratch)
+        try:
+            main(sys.argv[1])
+        except (ValueError, OSError, KeyError, IndexError) as error:
+            print('diamond-smoke: stage=' + (sys.argv[1] if len(sys.argv) > 1 else 'usage') + ' exit=1: ' + str(error), file=sys.stderr)
+            sys.exit(1)

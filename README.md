@@ -1,317 +1,342 @@
 # taf-diamond
 
-TAFFISH wrapper for [DIAMOND](https://github.com/bbuchfink/diamond), a fast
-protein sequence aligner for BLAST-like protein search, translated
-DNA-to-protein search, DIAMOND database creation, DAA archive handling, and
-protein clustering.
+`taf-diamond` packages [DIAMOND](https://github.com/bbuchfink/diamond) for TAFFISH.
 
-This repository packages upstream DIAMOND release `2.2.5` as the TAFFISH
-package `2.2.5-r1`.
+Package identity: tool `diamond`, command `taf-diamond`, version `2.2.7-r1`;
+image `ghcr.io/taffish/diamond:2.2.7-r1`; native platform `linux/amd64`.
+The wrapper is Apache-2.0; DIAMOND is GPL-3.0-or-later.
 
-## Installation
+## What This App Packages
 
-Install from the public TAFFISH Hub index:
+The unmodified official v2.2.7 Linux64 executable (runtime `diamond version
+2.2.7`, help banner `2.2.7.187`). A thin command-mode wrapper passes arguments
+to DIAMOND; the separate `diamond-db` helper prepares explicitly selected,
+fixed database/taxonomy resources without intercepting searches.
+
+Scope: protein and translated searches, database construction/inspection,
+clustering and representative FASTA, self-alignment, compressed inputs/outputs,
+DAA writing/viewing, and taxonomy-aware searches with matching resources.
+No production databases, trained models, GPU runtime, GUI or web service are
+bundled. Distributed clustering remains an upstream advanced interface; this
+release does not provide cluster orchestration or claim multi-node validation.
+
+## Important Known Upstream Limitation
+
+In both official 2.2.5 and 2.2.7, our synthetic comparison finds that
+`blastp --anchored-swipe` with the default 12-column output returns exit 0
+but no hits, although ordinary search finds the exact match. Do not interpret
+that empty output as absence of homology. This package does not fix or conceal
+the upstream behavior. The maintainer accepted preserving the official binary
+with this explicit boundary.
+
+For standard alignment output, omit `--anchored-swipe`. The following narrow,
+coordinate-only alternative is tested; this does not certify arbitrary output
+fields, traceback, DAA or other combinations with anchored SWIPE:
+
+```sh
+taf-diamond diamond blastp -d reference -q query.faa -o hits.tsv
+taf-diamond diamond blastp -d reference -q query.faa -o coordinates.tsv --anchored-swipe --outfmt 6 qseqid sseqid qstart qend
+```
+
+The earlier `linclust --reps` defect that prevented packaging 2.2.6 is fixed
+in 2.2.7. Representatives now preserve full input FASTA titles, not just IDs.
+The update also introduces `countdistinct`, `--linclust-minichunk`,
+`--no-reorder` and `--no-mempool` from 2.2.6, plus upstream sensitivity,
+clustering and CPU-dispatch changes. Results need not be byte-identical to an
+older algorithm release; record the exact version and analysis parameters.
+See the [fixed upstream changelog](https://github.com/bbuchfink/diamond/blob/97f76db2a312154b18bc3c89b08fbc04030c1a29/src/ChangeLog).
+
+## Installation and Command Mode
+
+After publication:
 
 ```sh
 taf update
-taf install diamond
-```
-
-Install the exact release:
-
-```sh
-taf install diamond 2.2.5-r1
-```
-
-For local testing before the app is published to the public index:
-
-```sh
-taf install --from .
-```
-
-## Usage
-
-Show TAFFISH app help:
-
-```sh
+taf install diamond 2.2.7-r1
 taf-diamond --help
-```
-
-Show the TAFFISH package version:
-
-```sh
 taf-diamond --version
-```
-
-Show upstream DIAMOND version:
-
-```sh
 taf-diamond diamond version
-```
-
-Show upstream command help:
-
-```sh
 taf-diamond diamond help
-taf-diamond diamond blastp
-taf-diamond diamond makedb
 ```
 
-Create a DIAMOND protein database:
+Before publication, maintainers can use `taf install --from .` in this
+checkout. Wrapper `--help`, `--version` and `--compile` describe TAFFISH.
+The first non-option argument selects an in-container executable, so use
+`taf-diamond diamond blastp ...`, not `taf-diamond blastp ...`.
+DIAMOND uses `version` and `help` subcommands; do not rely on `--version`.
+`taf-diamond diamond blastp` lists that command's options, then reports missing
+required inputs with a nonzero exit.
+
+## Usage, Inputs and Outputs
 
 ```sh
-taf-diamond diamond makedb --in proteins.faa -d proteins --threads 8
-```
-
-Search protein queries against a DIAMOND database:
-
-```sh
-taf-diamond diamond blastp \
-  -d proteins \
-  -q query.faa \
-  -o blastp.tsv \
-  --threads 8 \
-  --outfmt 6 qseqid sseqid pident length evalue bitscore
-```
-
-Search translated nucleotide queries against a protein database:
-
-```sh
-taf-diamond diamond blastx \
-  -d proteins \
-  -q transcripts.fa \
-  -o blastx.tsv \
-  --threads 8 \
-  --outfmt 6 qseqid sseqid pident length evalue bitscore
-```
-
-Write a DIAMOND alignment archive and convert it later:
-
-```sh
-taf-diamond diamond blastp -d proteins -q query.faa -a matches --threads 8
-taf-diamond diamond view -a matches.daa -o matches.tsv
-```
-
-For portable, simple workflows, direct tabular output with `--outfmt 6` is the
-recommended default. This TAFFISH package checks a tiny DAA archive plus
-`diamond view` conversion in Docker validation and smoke.
-
-Inspect or extract sequences from a DIAMOND database:
-
-```sh
-taf-diamond diamond dbinfo -d proteins.dmnd
-taf-diamond diamond getseq -d proteins.dmnd -o proteins.from-db.faa
-```
-
-Cluster protein sequences:
-
-```sh
-taf-diamond diamond linclust -d proteins.faa -o clusters.tsv --threads 8 --approx-id 90
-taf-diamond diamond linclust -d proteins.faa -o clusters.tsv --reps reps.faa --threads 8 --approx-id 90
+taf-diamond diamond makedb --in proteins.faa -d reference --threads 8
+taf-diamond diamond blastp -d reference -q query.faa -o hits.tsv --threads 8
+taf-diamond diamond blastx -d reference -q reads.fq.gz -o translated.tsv --threads 8
+taf-diamond diamond linclust -d proteins.faa -o clusters.tsv --reps reps.faa --threads 8
 taf-diamond diamond cluster -d proteins.faa -o clusters.tsv --threads 8
+taf-diamond diamond countdistinct --in proteins.faa
+taf-diamond diamond blastp -d reference --self -o self.tsv
+taf-diamond diamond dbinfo -d reference.dmnd
+taf-diamond diamond getseq -d reference.dmnd -o extracted.faa
+taf-diamond diamond blastp -d reference -q query.faa -a matches
+taf-diamond diamond view -a matches.daa -o viewed.tsv
 ```
 
-Run database self-alignment without a separate query file:
+References are protein FASTA; `blastp` queries are proteins, `blastx` queries
+are nucleotide FASTA/FASTQ. Gzip input/output is supported. The official Linux64
+binary's direct `--compress zstd` path instead writes plain text with a `.zst`
+suffix in both tested 2.2.5 and 2.2.7; do not use that option or assume the suffix
+proves compression. Direct zstd input is not promised either. Use the separately
+packaged `zstd` executable, whose real compression/magic bytes and round trip are
+tested, or use `--compress 1` for upstream gzip output:
 
 ```sh
-taf-diamond diamond blastp \
-  -d proteins \
-  --self \
-  -o self.tsv \
-  --threads 8 \
-  --outfmt 6 qseqid sseqid pident length evalue bitscore
+taf-diamond diamond blastp -d reference -q query.faa -o hits.tsv
+taf-diamond zstd hits.tsv -o hits.tsv.zst
+taf-diamond zstd -d query.faa.zst -o query.faa
 ```
 
-DIAMOND `2.2.4` introduced `--single-step` for controlled orchestration of
-distributed clustering. Upstream requires it to be used together with
-`--parallel-tmpdir`; it is an advanced multi-node control rather than a local
-one-command clustering shortcut.
+A `.dmnd` is a reusable sequence database; `.daa` is an alignment
+archive for later conversion. Default tabular output has query/subject IDs,
+percent identity, alignment length, mismatches, gap openings, query/subject
+coordinates, E-value and bit score. Clustering writes membership TSV and,
+with `--reps`, representative FASTA. Use new output paths: upstream output
+options can overwrite files. Set `--threads` and clustering `-M` to suit
+available CPU/RAM; performance on production-scale data is not tested here.
 
-DIAMOND `2.2.5` adds optional reseeding controls for search workflows:
+For paths containing spaces, TAFFISH command-mode shell reconstruction requires
+literal quotes inside the argument:
 
 ```sh
-taf-diamond diamond blastp \
-  -d proteins \
-  -q query.faa \
-  -o blastp-reseek.tsv \
-  --threads 8 \
-  --reseek-diags \
-  --reseek-xdrop 20 \
-  --word-threshold 10 \
-  --double-hit-window 40 \
-  --outfmt 6 qseqid sseqid pident length evalue bitscore
+taf-diamond diamond blastp -d reference -q "'reads/query 1.faa'" -o "'results/hits 1.tsv'"
 ```
 
-These controls are advanced tuning options. Keep upstream defaults unless the
-analysis has a documented reason to change reseeding behavior.
+Use matching accession-to-taxid mapping and nodes/names when constructing
+taxonomy-enabled databases. A different reference release or taxonomy mapping
+can change scientific results; resource preparation never chooses them for you.
 
-Because this is a command-mode TAFFISH tool, the first non-option argument is
-the in-container command. DIAMOND's actual executable is named `diamond`, so
-the clearest form is:
+## Container Contents and Provenance
+
+- `diamond`: official CPU executable, with no local algorithm patches.
+- `diamond-db`: Python recipe installer/verifier.
+- Python 3, curl/CA certificates, gzip, zstd and standard Debian shell tools.
+- Upstream README, CITATION, TRADEMARKS, changelog, full GPL license and embedded
+  vendored source notices under `/opt/diamond/share/`.
+- Distribution dependency copyright notices under `/usr/share/doc/`.
+
+The pinned Debian 12 slim base has a separate download/builder stage. Runtime
+has no compiler, build tree or downloaded source archives; apt caches are
+removed in the installing layer. Original vendored files are retained as legal
+notices because several libraries embed their license in source headers.
+The official binary's runtime library closure is checked with `ldd`; upstream
+build-time BLAST/zlib/zstd integration is not a requirement for external BLAST
+executables during the packaged, tested core operations. This is provenance of
+the released binary, not a claim of bit-reproducibly rebuilding upstream's
+compiler toolchain.
+
+Fixed identities in `/opt/diamond/share/doc/source.txt`:
+
+- upstream commit: `97f76db2a312154b18bc3c89b08fbc04030c1a29`
+- binary SHA256: `9f48f49033c2568c3e56155419ecf4d168f68496bbd7ad54ade035b736321f8d`
+- source SHA256: `e950fde217b4047e6a631e20b9c2bed602ee3dae435714cc00e6771876754422`
+
+## Backend Usage and Capability Matrix
+
+| Capability | Docker | Podman | Apptainer |
+| --- | --- | --- | --- |
+| Native Linux runtime | amd64 | amd64 | x86_64 Linux, read-only SIF |
+| arm64 host | Requires configured amd64 emulation | Requires configured amd64 emulation | This amd64 package cannot run natively; use Docker/Podman emulation |
+| Select backend | `TAFFISH_CONTAINER_BACKEND=docker` | `TAFFISH_CONTAINER_BACKEND=podman` | `TAFFISH_CONTAINER_BACKEND=apptainer` |
+| Explicit writable resource install | `-v ROOT:/db-install`, matching UID/GID | `-v ROOT:/db-install`, keep-id | `--bind ROOT:/db-install`, caller UID |
+| Read-only resource reuse | `-v ROOT:/db:ro` | `-v ROOT:/db:ro` | `--bind ROOT:/db:ro` |
+
+The wrapper already requests `--platform linux/amd64` for Docker/Podman.
+Upstream source has other architecture paths, but this release deliberately
+retains the official Linux64 asset scheme; it does not declare native arm64.
+No GUI/GPU/device/port flags are needed. Docker/Podman optional run policy uses
+`TAFFISH_DOCKER_RUN_ARGS`/`TAFFISH_PODMAN_RUN_ARGS`; Apptainer uses
+`TAFFISH_APPTAINER_RUN_ARGS`. Commands for each backend appear in installed help.
+
+## Reusable Resources: Explicit Recipe + Shared Root
+
+Resource units are a pinned protein FASTA (optionally with matching taxonomy),
+a prebuilt database, or selected taxonomy files—not an entire evolving
+NR/UniProt/UniRef family. A recipe fixes one selected unit's ID/version, exact
+URLs, byte sizes, SHA256, attribution and license notice. Nothing downloads
+implicitly during analysis; no default `all` catalog download is provided.
+
+Choose a release-specific file from the provider's official distribution
+([UniProt releases](https://www.uniprot.org/help/regular_downloads),
+[NCBI taxonomy](https://ftp.ncbi.nlm.nih.gov/pub/taxonomy/)). Obtain its actual
+size and SHA256 from trusted provenance or a reviewed local acquisition,
+and record the precise resource release/date. A mutable URL is never sufficient:
+changed content fails checksum verification. This helper accepts explicit
+recipes rather than pretending that one universal catalog describes every
+scientific reference selection.
+
+Example schema (replace every placeholder before use; sizes are bytes):
+
+```json
+{
+  "schema": "taffish.diamond.recipe.v1",
+  "id": "selected-proteins",
+  "version": "FIXED_RELEASE",
+  "source": "Official release URL and required attribution",
+  "license": "Full applicable resource permission/attribution notice",
+  "files": [
+    {
+      "name": "proteins.faa.gz",
+      "url": "https://PROVIDER/FIXED_RELEASE/proteins.faa.gz",
+      "size": 123456,
+      "sha256": "REPLACE_WITH_64_LOWERCASE_HEX_DIGITS"
+    }
+  ],
+  "makedb": {"input": "proteins.faa.gz"}
+}
+```
+
+For taxonomy, add exact mapping and taxonomy files to `files`; a tar archive
+can specify `"extract": ["nodes.dmp", "names.dmp"]`. Only these named regular
+members are extracted, not arbitrary paths. Add `taxonmap`, `taxonnodes`
+and `taxonnames` filenames to `makedb`. Without `makedb`, the helper simply
+installs fixed files, including a prebuilt `database.dmnd`; verify its format
+separately with `diamond dbinfo`. Generated `reference.dmnd` and governance
+filenames are reserved. Names are short ASCII IDs; no path traversal or silent
+schema extensions are accepted.
+
+Standard roots:
+
+- Personal: `$HOME/.local/share/taffish/databases/diamond`.
+- Site: `/usr/local/share/taffish/databases/diamond` or
+  `/opt/taffish/databases/diamond`.
+- Members: `ROOT/recipe-id--version/`, each with full inventory, recipe,
+  resource notice, `manifest.json` and a verified `READY` digest.
+
+The installer must own the existing physical root, which must not be
+group/world-writable. Members use 0755 directories and 0644 files; parents must
+be traversable by intended readers. Cache/lock/staging remain private. Do not
+use this public-read profile for restricted or sensitive data without a
+separately authorized storage/access design.
+
+Create your personal root, or have the administrator create a site root.
+Then use exactly one matching backend setup from the following:
 
 ```sh
-taf-diamond diamond blastp ...
-taf-diamond diamond blastx ...
-taf-diamond diamond makedb ...
-taf-diamond diamond linclust ...
+DBROOT="$HOME/.local/share/taffish/databases/diamond"
+mkdir -p "$DBROOT"
+
+TAFFISH_CONTAINER_BACKEND=docker TAFFISH_DOCKER_RUN_ARGS="--user $(id -u):$(id -g) -v $DBROOT:/db-install" taf-diamond diamond-db install --recipe recipe.json --db-root /db-install --rights-reviewed --dry-run
+TAFFISH_CONTAINER_BACKEND=podman TAFFISH_PODMAN_RUN_ARGS="--userns keep-id -v $DBROOT:/db-install" taf-diamond diamond-db install --recipe recipe.json --db-root /db-install --rights-reviewed --dry-run
+TAFFISH_CONTAINER_BACKEND=apptainer TAFFISH_APPTAINER_RUN_ARGS="--bind $DBROOT:/db-install" taf-diamond diamond-db install --recipe recipe.json --db-root /db-install --rights-reviewed --dry-run
 ```
 
-Do not use `taf-diamond blastp ...` as the normal form. In command mode,
-TAFFISH will interpret `blastp` as an executable inside the container, not as a
-subcommand of `diamond`.
+Review the plan and remove `--dry-run` to explicitly download/build. Add
+`--source-dir sources` to import already-acquired files offline, with the same
+size/hash checks. `--reserve-gb` defaults to 10 GiB beyond download bytes;
+increase it for expanded taxonomy, database construction and large temporary
+files. The helper checks initial space and each taxonomy extraction, but cannot
+predict every upstream makedb allocation. Interrupted network transfers retain
+private SHA-addressed partials; retry the same recipe to resume. A completed,
+identical, fully verified member is reused; a changed recipe needs a new version.
 
-The `--` separator is mainly useful for option-leading arguments to the
-default `diamond` command:
+For administrator-once setup, run the same installation under the authorized
+administrator account using a site root (Docker user 0:0 only when intentionally
+performing that administrative install). Ordinary accounts then use the
+read-only commands below, with no sudo or download. The app does not silently
+elevate privileges or change system directories.
+
+Site ownership/permission guarantees are qualified on native Linux. Desktop VM
+shared filesystems can present modes differently from macOS; audit permissions
+inside the selected engine as well as on the host, and retain read-only binds.
 
 ```sh
-taf-diamond -- --help
-taf-diamond -- --version
+UNIT=selected-proteins--FIXED_RELEASE
+TAFFISH_CONTAINER_BACKEND=docker TAFFISH_DOCKER_RUN_ARGS="-v $DBROOT:/db:ro" taf-diamond diamond blastp -d "/db/$UNIT/reference.dmnd" -q query.faa -o hits.tsv
+TAFFISH_CONTAINER_BACKEND=podman TAFFISH_PODMAN_RUN_ARGS="-v $DBROOT:/db:ro" taf-diamond diamond blastp -d "/db/$UNIT/reference.dmnd" -q query.faa -o hits.tsv
+TAFFISH_CONTAINER_BACKEND=apptainer TAFFISH_APPTAINER_RUN_ARGS="--bind $DBROOT:/db:ro" taf-diamond diamond blastp -d "/db/$UNIT/reference.dmnd" -q query.faa -o hits.tsv
 ```
 
-For DIAMOND commands such as `blastp`, `makedb`, `view`, or `linclust`, use
-the explicit `taf-diamond diamond <command> ...` form.
+With the same bind, use `taf-diamond diamond-db verify --db-root /db --id "$UNIT"`.
+Add `--taxdump "/db/$UNIT"` for a separate taxonomy lookup when needed.
+The selected policy is **explicit path + shared root**, not automatic discovery
+or argument injection: there is no hidden home/site search priority. Override by
+changing `DBROOT`, its actual bind and `-d`; disable exposure by omitting that
+bind. Missing requested members fail, never silently search another root or
+download. Resolve host symlinks to a physical directory before binding it.
+For spaces in host roots, preserve literal quoting in the backend run-argument
+string as well as in wrapper arguments.
 
-This README lists common usage patterns, not the full upstream manual. The
-TAFFISH wrapper calls upstream `diamond` directly, so official DIAMOND commands
-and options are available as upstream implements them. Use
-`taf-diamond diamond help`, `taf-diamond diamond <command>`, or the upstream
-manual for the complete option list.
+Installation locks prevent concurrent cooperating installers. A complete member
+is staged, checked, then atomically promoted without overwriting an existing ID.
+The manifest is an integrity record, not a signature against a malicious owner.
+After abrupt termination, inspect the exact lock/stage/partial and ensure no
+installer is alive before manually quarantining that exact object. There is no
+`--force`, automatic deletion of another install, or power-loss durability claim.
+A damaged existing member is rejected; preserve it for diagnosis and install a
+fresh version/root. Empty private cache directories can remain for later reuse.
 
-## Package
+Resource rights are separate from software rights. UniProt copyrightable data
+uses [CC-BY-4.0](https://www.uniprot.org/help/license); preserve attribution and
+review other applicable restrictions. [NCBI policies](https://www.ncbi.nlm.nih.gov/home/about/policies/)
+describe public molecular data access but do not waive third-party rights.
+`--rights-reviewed` is an explicit user attestation for the selected files and
+intended site sharing, not a license grant. Login/individual-license resources
+must use an authorized acquisition and are not made publicly shareable by this
+helper. No complete NR/UniRef/production taxonomy download is claimed validated.
 
-```text
-name: diamond
-command: taf-diamond
-version: 2.2.5-r1
-kind: tool
-image: ghcr.io/taffish/diamond:2.2.5-r1
-upstream release: v2.2.5
-runtime version: diamond version 2.2.5
-help build banner: diamond v2.2.5.185
-```
+## GUI and Other Boundaries
 
-## Container
+Intake includes the release's CMake/entrypoint and recommended installation,
+not just executable names. DIAMOND is a C++ CLI, with no GUI extra, plugin
+entrypoint or bundled interactive viewer. [MEGAN CE](https://github.com/husonlab/megan-ce)
+is a separate Java analysis application with its own database/licensing and
+lifecycle, consuming DIAMOND outputs; Galaxy is an external workflow host.
+They are not launched by this wrapper, and no MEGAN/Galaxy GUI, service or
+port availability is implied. Use their separately installed applications for
+downstream interactive analysis. Development-only upstream EXTRA commands are
+not supplied by the official release binary.
 
-The container image is built from `docker/Dockerfile`. It starts from
-`debian:12-slim`, downloads the official upstream `v2.2.5` `diamond-linux64`
-binary archive from GitHub, verifies it with a pinned sha256 checksum, and
-keeps the upstream binary plus documentation/license files extracted from the
-matching source tarball.
+## Testing
 
-The runtime image includes these user-facing commands and runtime tools:
+The manifest contains 12 command-existence and 11 independent test commands:
+provenance, identity, interfaces, tiny build-time search, protein/gzip/zstd/DAA,
+translated FASTA/FASTQ, clustering/full representatives/thread consistency,
+self-search, taxonomy, resource integrity, and the explicitly labeled anchored
+boundary. Each test uses a fresh offline container and unique temporary data.
 
-```text
-diamond
-sh
-```
+The current candidate passed 115 exact checks across native x86_64 Linux
+Docker/Podman normal and read-only roots and an actual read-only Apptainer SIF
+made from the same OCI. The three generated-wrapper runs passed 105 checks,
+including host outputs, read-only inputs, writable resource installation and
+ordinary-user reuse. A root-owned synthetic resource installed once was reused
+by ordinary users across all three backends; write denial and a second UID
+were checked. Each backend also passed interrupted HTTPS/Range recovery and
+visible failure-code/log tests. These are synthetic engineering fixtures,
+not production database or scientific accuracy validation.
 
-The official Linux binary used here is dynamically linked against the standard
-glibc runtime libraries present in Debian. It does not require Python, R, Perl,
-or external bioinformatics helper executables for the core workflows tested
-here.
+On an ARM64 Mac, the same OCI also passed 74 additional Docker/Podman
+AMD64-emulated wrapper checks. Permission drift was injected inside the engine
+because desktop shared-file modes need not track host chmod directly. This
+does not add native linux/arm64 support or an ARM Apptainer claim.
 
-The official `diamond-linux64` binary is used as released by upstream. Docker
-validation and smoke for this release also exercise a minimal `--compress zstd`
-search path.
+The final native amd64 image is 157,753,167 bytes (about 150 MiB); DIAMOND,
+helpers and retained upstream notices occupy about 30 MiB. Python and Debian
+runtime dependencies make up most remaining space. No compiler, downloaded
+source archive, apt package cache or runtime Python bytecode cache is required.
+Build-time checks use stable help/version, library closure and a tiny search,
+not pager/terminal rendering or the complete runtime regression suite.
+See `release.md` and the Hub maintenance handoff for this candidate's receipts.
 
-DIAMOND `2.2.5` improves clustering and sequence-loading performance, fixes
-additional clustering memory growth and non-determinism, and fixes
-inter-toolchain inconsistency in sketch-based search. It also fixes invalid
-line breaks in `qtitle` output when the query input is FASTQ.
+## License and Citation
 
-The linear-time clustering stages now use banded extension by default. This is
-an upstream behavior change that can affect performance and clustering output.
-Use `--ext full` when a workflow intentionally needs the previous full-matrix
-extension behavior. The release adds `--reseek-diags`, `--reseek-xdrop`,
-`--word-threshold`, and `--double-hit-window`, and removes
-`--linclust-banded-ext` and `--lin-combo`.
+TAFFISH packaging: Apache-2.0. Bundled DIAMOND: GPL-3.0-or-later; retain upstream
+and vendored notices when redistributing. Debian dependencies retain their own
+licenses. Resource licenses and access rights remain separate.
 
-The preceding `2.2.4` release added `--self` and `--single-step`, improved
-clustering and FASTA loading, and included ARM64 source-build fixes. This
-wrapper preserves those upstream behaviors. Smoke runs a tiny self-alignment,
-checks the distributed `--single-step` option surface, and exercises the new
-reseek controls without fabricating a multi-node environment.
-
-The preceding `2.2.3` release changed clustering defaults to BLAST-like
-compositional matrix adjustment and conservative SEG masking and added options
-including `--comp-based-stats 6`, `--relative-entropy-tolerance`, `--taxdump`,
-`--masking seg-all`, `--reps`, `--symmetrize-evalue`, and `--fpu-compat`.
-
-This package intentionally provides the normal upstream DIAMOND executable and
-does not add a custom TAFFISH entrypoint. The upstream command surface includes
-listed workflows such as `makedb`, `blastp`, `blastx`, `view`, `merge-daa`,
-`getseq`, `dbinfo`, `cluster`, `linclust`, and other upstream-provided
-commands.
-
-The image is the official upstream CPU `linux64` build. DIAMOND does not
-require GPU runtime options for the workflows packaged here. This release is
-native `linux/amd64` only because upstream does not publish a matching official
-Linux arm64 binary for `v2.2.5`. Upstream source supports ARM64, but the release
-asset packaged here remains an x86-64 ELF binary. The TAFFISH wrapper requests
-`--platform linux/amd64` for Docker and Podman, so Apple Silicon and other
-arm64 hosts can still use the package through Docker/Podman amd64 emulation.
-Do not interpret that as native arm64 support.
-
-The official binary does not enable the upstream `EXTRA` development command
-set, so development-only commands such as `blastn`, `random-seqs`, or
-`smith-waterman` are outside this TAFFISH package. If an upstream maintenance
-or development command is listed but unavailable in the official binary, this
-package preserves that upstream behavior rather than wrapping around it.
-
-The image is built and validated for:
-
-```text
-linux/amd64
-```
-
-The TAFFISH metadata declares a Docker smoke check:
-
-```text
-exist: diamond, sh
-test:  diamond version reports 2.2.5 and help reports build 2.2.5.185
-test:  top-level help plus blastp, linclust, --self, --single-step, --reps, reseek controls, and view option surfaces are available
-test:  makedb, dbinfo, blastp, reseek execution, zstd output, DAA writing, and diamond view conversion work
-test:  tiny FASTA and FASTQ blastx searches produce tabular hits, with qtitle kept on one line
-test:  a tiny linclust clustering run produces a cluster table and representatives FASTA
-test:  a tiny database self-alignment produces a tabular hit
-```
-
-During TAFFISH Hub indexing, this smoke metadata verifies that the published
-image exposes the expected command surface, reports the pinned upstream
-version, includes the runtime pieces used by common workflows, and can run
-representative local database, search, DAA conversion, translated search, and
-clustering tasks. It does not download remote databases or exhaustively
-validate every DIAMOND option.
-
-Each smoke command is self-contained because the public index runs every
-`[smoke].test` entry in a fresh temporary container. No smoke entry depends on
-files created by a previous entry.
-
-## Upstream
-
-```text
-source:  https://github.com/bbuchfink/diamond
-release: https://github.com/bbuchfink/diamond/releases/tag/v2.2.5
-license: GPL-3.0-or-later
-```
-
-The TAFFISH app wrapper, Dockerfile, and documentation in this repository are
-released under Apache-2.0. The bundled upstream DIAMOND software is distributed
-under the upstream GPL-3.0-or-later license; keep that distinction in mind when
-redistributing derived images.
-
-Please cite DIAMOND when using this package in scientific work:
-
-```text
-Buchfink B, Reuter K, Drost HG. Sensitive protein alignments at tree-of-life
-scale using DIAMOND. Nature Methods. 2021. doi:10.1038/s41592-021-01101-x.
-PMID: 33828273.
-```
-
-For DIAMOND DeepClust workflows, upstream also lists:
-
-```text
-Buchfink B, Xie C, Huson DH. Ultrafast and sensitive protein clustering using
-DIAMOND DeepClust. Nature Methods. 2026. doi:10.1038/s41592-026-03030-z.
-PMID: 41876643.
-```
+Cite Buchfink, Reuter and Drost, *Sensitive protein alignments at tree-of-life
+scale using DIAMOND*, Nature Methods (2021),
+[doi:10.1038/s41592-021-01101-x](https://doi.org/10.1038/s41592-021-01101-x).
+For DeepClust, see Buchfink and colleagues, *Clustering the protein universe
+of life using DIAMOND DeepClust*, Nature Methods (2026),
+[doi:10.1038/s41592-026-03030-z](https://doi.org/10.1038/s41592-026-03030-z).
