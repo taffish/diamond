@@ -1,9 +1,9 @@
 ARG DIAMOND_IMAGE_PLATFORM=linux/amd64
 FROM --platform=${DIAMOND_IMAGE_PLATFORM} debian:12-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171 AS builder
-ARG DIAMOND_VERSION=2.2.7
-ARG DIAMOND_COMMIT=97f76db2a312154b18bc3c89b08fbc04030c1a29
-ARG DIAMOND_BINARY_SHA256=9f48f49033c2568c3e56155419ecf4d168f68496bbd7ad54ade035b736321f8d
-ARG DIAMOND_SOURCE_SHA256=e950fde217b4047e6a631e20b9c2bed602ee3dae435714cc00e6771876754422
+ARG DIAMOND_VERSION=2.2.8
+ARG DIAMOND_COMMIT=745cd3b275da3dfe0e4721b75420122daa7e4d07
+ARG DIAMOND_BINARY_SHA256=33a765d192ae4f5b388f15fe2e7c23d3aaea0f9e3f6872efe8c324aec261fbc7
+ARG DIAMOND_SOURCE_SHA256=a9cc37bd955fa7ed25447278a0b4f97e7036a9abd64f60e6565a56c28219c54c
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN set -eu; \
@@ -65,8 +65,8 @@ COPY LICENSE /opt/diamond/share/licenses/TAFFISH-LICENSE
 
 RUN set -eux; \
     chmod 0755 /opt/diamond/bin/diamond-db; \
-    diamond version | grep -Fx 'diamond version 2.2.7'; \
-    diamond help | grep -F 'diamond v2.2.7.187'; \
+    diamond version | grep -Fx 'diamond version 2.2.8'; \
+    diamond help | grep -F 'diamond v2.2.8.188'; \
     ldd /opt/diamond/bin/diamond > /tmp/diamond-ldd.txt; \
     if grep -F 'not found' /tmp/diamond-ldd.txt; then exit 1; fi; \
     python3 /opt/diamond/share/test/diamond-smoke.py buildtime; \
@@ -75,5 +75,5 @@ RUN set -eux; \
 WORKDIR /work
 ENV TAFFISH_ENV=TAFFISH \
     TAFFISH_NAME=diamond \
-    TAFFISH_VERSION=2.2.7 \
+    TAFFISH_VERSION=2.2.8 \
     TAFFISH_RELEASE=1

@@ -2,14 +2,14 @@
 
 `taf-diamond` packages [DIAMOND](https://github.com/bbuchfink/diamond) for TAFFISH.
 
-Package identity: tool `diamond`, command `taf-diamond`, version `2.2.7-r1`;
-image `ghcr.io/taffish/diamond:2.2.7-r1`; native platform `linux/amd64`.
+Package identity: tool `diamond`, command `taf-diamond`, version `2.2.8-r1`;
+image `ghcr.io/taffish/diamond:2.2.8-r1`; native platform `linux/amd64`.
 The wrapper is Apache-2.0; DIAMOND is GPL-3.0-or-later.
 
 ## What This App Packages
 
-The unmodified official v2.2.7 Linux64 executable (runtime `diamond version
-2.2.7`, help banner `2.2.7.187`). A thin command-mode wrapper passes arguments
+The unmodified official v2.2.8 Linux64 executable (runtime `diamond version
+2.2.8`, help banner `2.2.8.188`). A thin command-mode wrapper passes arguments
 to DIAMOND; the separate `diamond-db` helper prepares explicitly selected,
 fixed database/taxonomy resources without intercepting searches.
 
@@ -20,31 +20,40 @@ No production databases, trained models, GPU runtime, GUI or web service are
 bundled. Distributed clustering remains an upstream advanced interface; this
 release does not provide cluster orchestration or claim multi-node validation.
 
-## Important Known Upstream Limitation
+## Changes and Migration from 2.2.7
 
-In both official 2.2.5 and 2.2.7, our synthetic comparison finds that
-`blastp --anchored-swipe` with the default 12-column output returns exit 0
-but no hits, although ordinary search finds the exact match. Do not interpret
-that empty output as absence of homology. This package does not fix or conceal
-the upstream behavior. The maintainer accepted preserving the official binary
-with this explicit boundary.
+Upstream 2.2.8 improves clustering performance and reduces its temporary disk
+usage. The new `--kmer-prefilter` controls the aggressiveness of the 3-mer
+prefilter during linear clustering rounds at approximate identity >=70%.
+The default is 1.0; larger values can reject more near-threshold pairs, and a
+negative value disables this filter. It also depends on a coverage cutoff and
+is not used with `--mutual-cover`. Treat this as a scientific parameter, not
+a promise of identical clusters at different values. Production performance
+and clustering accuracy have not been benchmarked by this packaging task.
 
-For standard alignment output, omit `--anchored-swipe`. The following narrow,
-coordinate-only alternative is tested; this does not certify arbitrary output
-fields, traceback, DAA or other combinations with anchored SWIPE:
+The former `--anchored-swipe` option is **removed upstream**: delete it from old
+commands. In 2.2.5/2.2.7 it could silently yield empty default-format output;
+2.2.8 instead rejects the removed option. Ordinary search remains the recommended
+path. `--new-ext` is an upstream experimental extension pipeline, not a drop-in
+alias: it requires `--comp-based-stats 0`, output fields without traceback, and
+does not support full-matrix extension. The official 2.2.8 binary returns two
+synthetic hits with `--new-ext --max-target-seqs 1`; that cap is not honored in
+this path. Its upstream CMake test is commented out. **Avoid `--new-ext` for
+production analysis; use ordinary search.** Boundary probes document the
+behavior, not a fix or scientific qualification. Do not automatically substitute
+it into old commands or assume scientific equivalence.
 
 ```sh
 taf-diamond diamond blastp -d reference -q query.faa -o hits.tsv
-taf-diamond diamond blastp -d reference -q query.faa -o coordinates.tsv --anchored-swipe --outfmt 6 qseqid sseqid qstart qend
+taf-diamond diamond linclust -d proteins.faa -o clusters.tsv --reps reps.faa --approx-id 90 --kmer-prefilter 1.0
 ```
 
-The earlier `linclust --reps` defect that prevented packaging 2.2.6 is fixed
-in 2.2.7. Representatives now preserve full input FASTA titles, not just IDs.
-The update also introduces `countdistinct`, `--linclust-minichunk`,
-`--no-reorder` and `--no-mempool` from 2.2.6, plus upstream sensitivity,
-clustering and CPU-dispatch changes. Results need not be byte-identical to an
-older algorithm release; record the exact version and analysis parameters.
-See the [fixed upstream changelog](https://github.com/bbuchfink/diamond/blob/97f76db2a312154b18bc3c89b08fbc04030c1a29/src/ChangeLog).
+The 2.2.7 fix for `--reps` and full FASTA headers remains regression-tested,
+as do thread consistency on a tiny fixture and the older search interfaces.
+Results need not be byte-identical across algorithm releases: record the exact
+version and analysis parameters. See the
+[fixed upstream changelog](https://github.com/bbuchfink/diamond/blob/745cd3b275da3dfe0e4721b75420122daa7e4d07/src/ChangeLog)
+and [option definitions](https://github.com/bbuchfink/diamond/blob/745cd3b275da3dfe0e4721b75420122daa7e4d07/src/basic/config.cpp).
 
 ## Installation and Command Mode
 
@@ -52,7 +61,7 @@ After publication:
 
 ```sh
 taf update
-taf install diamond 2.2.7-r1
+taf install diamond 2.2.8-r1
 taf-diamond --help
 taf-diamond --version
 taf-diamond diamond version
@@ -86,7 +95,7 @@ taf-diamond diamond view -a matches.daa -o viewed.tsv
 References are protein FASTA; `blastp` queries are proteins, `blastx` queries
 are nucleotide FASTA/FASTQ. Gzip input/output is supported. The official Linux64
 binary's direct `--compress zstd` path instead writes plain text with a `.zst`
-suffix in both tested 2.2.5 and 2.2.7; do not use that option or assume the suffix
+suffix in the tested official builds; do not use that option or assume the suffix
 proves compression. Direct zstd input is not promised either. Use the separately
 packaged `zstd` executable, whose real compression/magic bytes and round trip are
 tested, or use `--compress 1` for upstream gzip output:
@@ -137,9 +146,9 @@ compiler toolchain.
 
 Fixed identities in `/opt/diamond/share/doc/source.txt`:
 
-- upstream commit: `97f76db2a312154b18bc3c89b08fbc04030c1a29`
-- binary SHA256: `9f48f49033c2568c3e56155419ecf4d168f68496bbd7ad54ade035b736321f8d`
-- source SHA256: `e950fde217b4047e6a631e20b9c2bed602ee3dae435714cc00e6771876754422`
+- upstream commit: `745cd3b275da3dfe0e4721b75420122daa7e4d07`
+- binary SHA256: `33a765d192ae4f5b388f15fe2e7c23d3aaea0f9e3f6872efe8c324aec261fbc7`
+- source SHA256: `a9cc37bd955fa7ed25447278a0b4f97e7036a9abd64f60e6565a56c28219c54c`
 
 ## Backend Usage and Capability Matrix
 
@@ -302,28 +311,35 @@ not supplied by the official release binary.
 The manifest contains 12 command-existence and 11 independent test commands:
 provenance, identity, interfaces, tiny build-time search, protein/gzip/zstd/DAA,
 translated FASTA/FASTQ, clustering/full representatives/thread consistency,
-self-search, taxonomy, resource integrity, and the explicitly labeled anchored
-boundary. Each test uses a fresh offline container and unique temporary data.
+self-search, taxonomy, resource integrity, and the removed-option/new-extension
+migration boundary. Each test uses a fresh offline container and unique temporary data.
 
-The current candidate passed 115 exact checks across native x86_64 Linux
-Docker/Podman normal and read-only roots and an actual read-only Apptainer SIF
-made from the same OCI. The three generated-wrapper runs passed 105 checks,
-including host outputs, read-only inputs, writable resource installation and
-ordinary-user reuse. A root-owned synthetic resource installed once was reused
-by ordinary users across all three backends; write denial and a second UID
-were checked. Each backend also passed interrupted HTTPS/Range recovery and
-visible failure-code/log tests. These are synthetic engineering fixtures,
-not production database or scientific accuracy validation.
+The current 2.2.8-r1 candidate passed 115 exact checks on native x86_64 Linux:
+Docker and Podman normal/read-only roots plus an actual read-only Apptainer SIF
+from the same OCI. These include explicit upstream limitation receipts, not
+claims that experimental `--new-ext` or direct zstd behavior was repaired.
+Three generated-wrapper runs passed 105 checks, including literal quoted paths,
+ordinary-user outputs, read-only input/database binds and writable installation.
 
-On an ARM64 Mac, the same OCI also passed 74 additional Docker/Podman
-AMD64-emulated wrapper checks. Permission drift was injected inside the engine
-because desktop shared-file modes need not track host chmod directly. This
-does not add native linux/arm64 support or an ARM Apptainer claim.
+A synthetic root-owned database was installed once and reused by ordinary users
+on all three backends, with write denial and a second numeric UID checked.
+Those 19 functional/permission and 14 exact cleanup checks passed. Each backend
+also passed interrupted HTTPS/Range resumption and visible original-exit-code
+failure tests (six supplemental checks). No real system database directory was
+changed. These are engineering fixtures, not production database or scientific
+accuracy validation. Native arm64 is not declared.
 
-The final native amd64 image is 157,753,167 bytes (about 150 MiB); DIAMOND,
-helpers and retained upstream notices occupy about 30 MiB. Python and Debian
-runtime dependencies make up most remaining space. No compiler, downloaded
-source archive, apt package cache or runtime Python bytecode cache is required.
+On an ARM64 Mac, Podman passed 37 additional AMD64-emulated wrapper checks on
+the same OCI. Docker's emulated run passed its first 12 checks, then the host
+Docker Desktop engine became unavailable; that combination is **not separately
+validated**, not PASS. Use the tested Podman emulation or native x86_64 Linux.
+This host-engine failure does not replace or negate native Linux Docker evidence;
+no native arm64 or ARM Apptainer support is claimed.
+
+The final native amd64 image is 157,706,252 bytes (about 150 MiB); DIAMOND,
+helpers and retained upstream notices occupy about 30 MiB, Python about 27 MiB.
+No compiler, downloaded source archive, apt package cache or runtime Python
+bytecode cache is required. Debian legal notices remain in the image.
 Build-time checks use stable help/version, library closure and a tiny search,
 not pager/terminal rendering or the complete runtime regression suite.
 See `release.md` and the Hub maintenance handoff for this candidate's receipts.

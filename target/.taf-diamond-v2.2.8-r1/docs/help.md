@@ -1,4 +1,4 @@
-diamond 2.2.7-r1
+diamond 2.2.8-r1
 
 Purpose:
   Search proteins or translated reads, prepare databases, and cluster proteins.
@@ -20,9 +20,9 @@ Inputs and key outputs:
   Default TSV: query/subject IDs, identity, length, coordinates, E-value, score.
   Clustering writes membership TSV; --reps writes FASTA with full input titles.
   Taxonomy fields require matching mapping/nodes/names when preparing the DB.
-  No production database, taxonomy collection, model or GUI is bundled.
-  WARNING: --anchored-swipe with default output can silently return no hits.
-  Omit it for ordinary search, or use --outfmt 6 qseqid sseqid qstart qend.
+  Remove old --anchored-swipe arguments: upstream 2.2.8 no longer accepts them.
+  Avoid experimental --new-ext: it can ignore --max-target-seqs. Use ordinary search.
+  linclust --kmer-prefilter tunes filtering at --approx-id >=70 (default 1.0).
   Do not use --compress zstd: it may write plain text. Use --compress 1 (gzip),
   or compress afterward: taf-diamond zstd hits.tsv -o hits.tsv.zst
 

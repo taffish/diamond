@@ -78,16 +78,16 @@ def resource_fixture():
 
 def main(mode):
     if mode == 'identity':
-        require(run('version', 'diamond', 'version').strip() == 'diamond version 2.2.7', 'wrong runtime version')
-        require('diamond v2.2.7.187' in run('banner', 'diamond', 'help'), 'wrong build banner')
-        require(run('helper-version', 'diamond-db', '--version').strip() == 'diamond-db 2.2.7-r1', 'wrong helper version')
+        require(run('version', 'diamond', 'version').strip() == 'diamond version 2.2.8', 'wrong runtime version')
+        require('diamond v2.2.8.188' in run('banner', 'diamond', 'help'), 'wrong build banner')
+        require(run('helper-version', 'diamond-db', '--version').strip() == 'diamond-db 2.2.8-r1', 'wrong helper version')
     elif mode == 'interfaces':
         help_text = run('help', 'diamond', 'help')
         require(all(word in help_text for word in ('makedb', 'blastp', 'blastx', 'linclust', 'cluster', 'countdistinct')), 'incomplete command surface')
         usage = run('blastp-usage', 'diamond', 'blastp', fail=True)
-        require(all(word in usage for word in ('--self', '--reseek-diags', '--no-reorder', '--no-mempool', '--anchored-swipe')), 'search options missing')
+        require(all(word in usage for word in ('--self', '--reseek-diags', '--no-reorder', '--no-mempool', '--new-ext')), 'search options missing')
         usage = run('linclust-usage', 'diamond', 'linclust', fail=True)
-        require('--reps' in usage and '--linclust-minichunk' in usage, 'clustering options missing')
+        require(all(word in usage for word in ('--reps', '--linclust-minichunk', '--kmer-prefilter')), 'clustering options missing')
         require('requires a DAA' in run('view-usage', 'diamond', 'view', fail=True), 'missing view diagnostic')
         run('db-helper-help', 'diamond-db', '--help')
     elif mode == 'buildtime':
@@ -122,22 +122,31 @@ def main(mode):
         hits('view.tsv', 'q1', 'ref1')
         run('getseq', 'diamond', 'getseq', '-d', 'ref', '-o', 'extract.faa')
         require(P1 in Path('extract.faa').read_text().replace('\n', ''), 'getseq sequence absent')
-    elif mode == 'anchored-boundary':
+    elif mode == 'migration-boundary':
         db()
         base = ['diamond', 'blastp', '-d', 'ref', '-q', 'query.faa', '--threads', '1', '--max-target-seqs', '1']
         run('ordinary-default-output', *base, '-o', 'ordinary.tsv')
         hits('ordinary.tsv', 'q1', 'ref1')
-        run('anchored-coordinates', *base, '--anchored-swipe', '-o', 'coords.tsv',
+        removed = run('removed-anchored-swipe', *base, '--anchored-swipe', '-o', 'removed.tsv', fail=True)
+        require('Invalid option' in removed and 'anchored-swipe' in removed,
+                'removed option must fail explicitly')
+        run('new-ext-coordinates', *base, '--new-ext', '--comp-based-stats', '0', '-o', 'coords.tsv',
             '--outfmt', '6', 'qseqid', 'sseqid', 'qstart', 'qend')
-        columns = Path('coords.tsv').read_text().strip().split('\t')
-        require(len(columns) == 4 and columns[0] == 'q1' and columns[1].startswith('ref1')
-                and columns[2:] == ['1', '180'], 'anchored coordinate-only path failed')
-        # Maintainer accepted preserving the official binary with this old limitation.
-        # This is a negative boundary receipt, never a claim of correct alignment output.
-        run('known-upstream-default-traceback', *base, '--anchored-swipe', '-o', 'known-empty.tsv')
-        require(Path('known-empty.tsv').stat().st_size == 0, 'known upstream boundary changed; review release contract')
-        print('KNOWN_UPSTREAM_LIMITATION: anchored-swipe + default 12-column output is empty; '
-              'do not use that combination. Ordinary search and coordinate-only output passed.')
+        rows = [row.split('\t') for row in Path('coords.tsv').read_text().splitlines()]
+        # Explicit experimental-interface boundary, not a claim that -k is honored.
+        require(sorted(rows) == [['q1', 'ref1', '1', '180'], ['q1', 'ref1_copy', '1', '180']],
+                'new-ext coordinate output/boundary changed; review upstream contract')
+        require('requires --comp-based-stats 0' in run('new-ext-cbs-guard', *base, '--new-ext', fail=True),
+                'new extension CBS guard missing')
+        require('do not require a traceback' in run('new-ext-traceback-guard', *base,
+                '--new-ext', '--comp-based-stats', '0', fail=True), 'new extension traceback guard missing')
+        require('does not support full matrix extension' in run('new-ext-full-guard', *base,
+                '--new-ext', '--comp-based-stats', '0', '--ext', 'full',
+                '--outfmt', '6', 'qseqid', 'sseqid', 'qstart', 'qend', fail=True), 'new extension full-matrix guard missing')
+        print('MIGRATION: --anchored-swipe was removed upstream; ordinary search passes. '
+              '--new-ext has separate CBS/traceback constraints and is not a drop-in replacement.')
+        print('KNOWN_EXPERIMENTAL_LIMITATION: --new-ext returns two synthetic hits despite '
+              '--max-target-seqs 1. Do not use it for production analysis; use ordinary search.')
     elif mode == 'translated':
         db()
         dna = ''.join(CODONS[letter] for letter in P1)
@@ -151,23 +160,37 @@ def main(mode):
         require(len(Path('dna.fastq.tsv').read_text().splitlines()) == 1, 'FASTQ qtitle newline regression')
     elif mode == 'clustering':
         fixture()
+        variant = ('A' if P1[0] != 'A' else 'C') + P1[1:]
+        with Path('ref.faa').open('a') as stream:
+            stream.write('>variant similar nonidentical\n' + variant + '\n')
         results = []
         original = {record.splitlines()[0]: ''.join(record.splitlines()[1:]) for record in Path('ref.faa').read_text().split('>')[1:]}
-        for workflow, threads in [('linclust', 1), ('linclust', 4), ('cluster', 1)]:
-            stem = workflow + str(threads)
+        for workflow, threads, prefilter in [('linclust', 1, None), ('linclust', 4, None),
+                ('cluster', 1, None), ('linclust', 1, '-1'), ('linclust', 4, '-1'),
+                ('linclust', 1, '0.5'), ('linclust', 4, '0.5'),
+                ('linclust', 1, '2.0'), ('linclust', 4, '2.0')]:
+            stem = workflow + str(threads) + ('-k' + prefilter if prefilter else '')
             extra = ['--linclust-minichunk', '1K'] if workflow == 'linclust' else []
-            run(stem, 'diamond', workflow, '-d', 'ref.faa', '-o', stem + '.tsv', '--reps', stem + '.faa',
-                '--threads', str(threads), '--approx-id', '90', '-M', '128M', *extra)
+            if prefilter is not None:
+                extra += ['--kmer-prefilter', prefilter]
+            log = run(stem, 'diamond', workflow, '-d', 'ref.faa', '-o', stem + '.tsv', '--reps', stem + '.faa',
+                '--threads', str(threads), '--approx-id', '90', '--member-cover', '80', '-M', '128M', *extra)
+            if prefilter is not None:
+                tested = [int(n) for n in re.findall(r'sequence pairs tested: (\d+)', log)]
+                require(not tested if float(prefilter) < 0 else tested and max(tested) > 0,
+                        'kmer filter enable/disable path not exercised')
             representatives = {record.splitlines()[0]: ''.join(record.splitlines()[1:])
                                for record in Path(stem + '.faa').read_text().split('>')[1:]}
             require(len(representatives) == 2 and all(name in original and original[name] == seq
                     for name, seq in representatives.items()), 'representatives/full FASTA titles incorrect')
-            hits(stem + '.tsv', 'ref1', 'ref1_copy', 'ref2')
+            hits(stem + '.tsv', 'ref1', 'ref1_copy', 'ref2', 'variant')
             results.append(sorted(Path(stem + '.tsv').read_text().splitlines()))
         require(results[0] == results[1], 'thread-dependent linclust result')
+        require(all(results[index] == results[index + 1] for index in (3, 5, 7)),
+                'thread-dependent explicit kmer-prefilter result')
         count = run('countdistinct', 'diamond', 'countdistinct', '--in', 'ref.faa', '--threads', '1', '-M', '128M')
         match = re.search(r'Distinct sequences \(estimate\): ([0-9.]+)', count)
-        require('Sequences: 3' in count and match and 1.9 < float(match[1]) < 2.1, 'distinct sequence count')
+        require('Sequences: 4' in count and match and 2.9 < float(match[1]) < 3.1, 'distinct sequence count')
     elif mode == 'self':
         db()
         run('self', 'diamond', 'blastp', '-d', 'ref', '--self', '-o', 'self.tsv', '--threads', '1',
