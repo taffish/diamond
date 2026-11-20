@@ -1,0 +1,33 @@
+--- a/src/util/io/file.h
++++ b/src/util/io/file.h
+@@ -80,11 +80,15 @@
+ 	size_t read_raw(std::string& dst, size_t count);
+ 
+ 	template<typename It>
+-	void read_to(It dst, char delimiter) {
++	void read_to(It dst, char delimiter, bool strip_delimiter = false) {
+ 		const ssize_t n = decompressor_->getdelim(&line_buf_, &line_buf_size_, delimiter, file_);
+ 		if (ferror(file_))
+ 			throw std::runtime_error("Error reading file " + file_name_ + ". " + strerror(errno));
+-		std::copy(line_buf_, line_buf_ + n, dst);
++		if (strip_delimiter && (n <= 0 || line_buf_[n - 1] != delimiter))
++			throw std::runtime_error("Unterminated database record in " + file_name_);
++		// .dmnd fields use a byte delimiter which is not part of the payload;
++		// text readers still receive their requested line ending by default.
++		std::copy(line_buf_, line_buf_ + (strip_delimiter ? n - 1 : n), dst);
+ 	}
+ 
+ 	uint64_t read_to_fasta_record_end(std::string& dst);
+--- a/src/legacy/dmnd/dmnd.cpp
++++ b/src/legacy/dmnd/dmnd.cpp
+@@ -551,8 +551,8 @@
+ 	file_.read(c);
+ 	seq.clear();
+ 	id.clear();
+-	file_.read_to(std::back_inserter(seq), '\xff');
+-	file_.read_to(std::back_inserter(id), '\0');
++	file_.read_to(std::back_inserter(seq), '\xff', true);
++	file_.read_to(std::back_inserter(id), '\0', true);
+ 	return false;
+ }
+ 

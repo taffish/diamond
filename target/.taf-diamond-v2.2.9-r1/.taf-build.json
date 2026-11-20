@@ -1,0 +1,6 @@
+{
+  "artifact": "taf-diamond-v2.2.9-r1",
+  "schema": "taffish.build/v1",
+  "source_sha256": "c360c32a07f878dd740218f956aac5eb19e3eedb3423855c997251c52843aea1",
+  "wrapper_sha256": "73cabd2d727ed8720b7645b940d1366cad457ed7d0f307d954535678daca8da7"
+}

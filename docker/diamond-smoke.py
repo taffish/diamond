@@ -55,6 +55,11 @@ def hits(path, *markers):
     require(all(marker in text for marker in markers), 'missing result markers: ' + str(path))
 
 
+def read_fasta(path):
+    return [(r.splitlines()[0], ''.join(r.splitlines()[1:]))
+            for r in Path(path).read_text().split('>')[1:]]
+
+
 def resource_fixture():
     source = Path('source'); source.mkdir()
     (source / 'proteins.faa').write_text(f'>SYNTH001.1 synthetic fixture\n{P1}\n')
@@ -78,14 +83,14 @@ def resource_fixture():
 
 def main(mode):
     if mode == 'identity':
-        require(run('version', 'diamond', 'version').strip() == 'diamond version 2.2.8', 'wrong runtime version')
-        require('diamond v2.2.8.188' in run('banner', 'diamond', 'help'), 'wrong build banner')
-        require(run('helper-version', 'diamond-db', '--version').strip() == 'diamond-db 2.2.8-r1', 'wrong helper version')
+        require(run('version', 'diamond', 'version').strip() == 'diamond version 2.2.9', 'wrong runtime version')
+        require('diamond v2.2.9.189' in run('banner', 'diamond', 'help'), 'wrong build banner')
+        require(run('helper-version', 'diamond-db', '--version').strip() == 'diamond-db 2.2.9-r1', 'wrong helper version')
     elif mode == 'interfaces':
         help_text = run('help', 'diamond', 'help')
-        require(all(word in help_text for word in ('makedb', 'blastp', 'blastx', 'linclust', 'cluster', 'countdistinct')), 'incomplete command surface')
+        require(all(word in help_text for word in ('makedb', 'blastp', 'blastx', 'linclust', 'cluster', 'countdistinct', 'recover')), 'incomplete command surface')
         usage = run('blastp-usage', 'diamond', 'blastp', fail=True)
-        require(all(word in usage for word in ('--self', '--reseek-diags', '--no-reorder', '--no-mempool', '--new-ext')), 'search options missing')
+        require(all(word in usage for word in ('--self', '--reseek-diags', '--no-reorder', '--no-mempool')), 'search options missing')
         usage = run('linclust-usage', 'diamond', 'linclust', fail=True)
         require(all(word in usage for word in ('--reps', '--linclust-minichunk', '--kmer-prefilter')), 'clustering options missing')
         require('requires a DAA' in run('view-usage', 'diamond', 'view', fail=True), 'missing view diagnostic')
@@ -104,8 +109,8 @@ def main(mode):
             run(label, *base, '-o', label + '.tsv', *options)
             hits(label + '.tsv', 'q1', 'ref1')
         run('upstream-zstd-boundary', *base, '-o', 'upstream.zst', '--compress', 'zstd')
-        require(Path('upstream.zst').read_bytes().startswith(b'q1\t'), 'official binary zstd boundary changed; review packaging')
-        print('KNOWN_BUILD_LIMITATION: official Linux64 --compress zstd writes plain text; '
+        require(Path('upstream.zst').read_bytes().startswith(b'q1\t'), 'configured zstd boundary changed; review packaging')
+        print('KNOWN_BUILD_LIMITATION: upstream default build: --compress zstd writes plain text; '
               'use the packaged zstd command separately, or --compress 1 for gzip.')
         run('packaged-zstd-output', 'zstd', '-q', 'plain.tsv', '-o', 'verified.zst')
         require(Path('verified.zst').read_bytes().startswith(bytes.fromhex('28b52ffd')), 'zstd magic absent')
@@ -120,33 +125,27 @@ def main(mode):
         run('daa-output', *base, '-a', 'matches')
         run('daa-view', 'diamond', 'view', '-a', 'matches.daa', '-o', 'view.tsv')
         hits('view.tsv', 'q1', 'ref1')
-        run('getseq', 'diamond', 'getseq', '-d', 'ref', '-o', 'extract.faa')
-        require(P1 in Path('extract.faa').read_text().replace('\n', ''), 'getseq sequence absent')
+    elif mode == 'getseq-integrity':
+        # Include a true terminal Y and FASTA line-wrap boundaries. Compare complete
+        # ordered (title, sequence) pairs, never a substring or a raw wrapped file.
+        expected = [('one ends in Y', 'Y'), ('wrapped exactly', P1[:79] + 'Y'),
+                    ('beyond wrap', P2[:80] + 'Y'), ('long title retained', P1),
+                    ('separate final record', P2)]
+        Path('input.faa').write_text(''.join('>' + t + '\n' + v + '\n' for t, v in expected))
+        run('getseq-make', 'diamond', 'makedb', '--in', 'input.faa', '-d', 'test', '--threads', '1')
+        for label, args, wanted in [('all', [], expected), ('subset', ['--seq', '2', '5'], [expected[1], expected[4]])]:
+            run('extract-' + label, 'diamond', 'getseq', '-d', 'test.dmnd', '-o', 'extracted.faa', *args)
+            require(read_fasta('extracted.faa') == wanted, 'complete exported records differ: ' + label)
     elif mode == 'migration-boundary':
         db()
         base = ['diamond', 'blastp', '-d', 'ref', '-q', 'query.faa', '--threads', '1', '--max-target-seqs', '1']
         run('ordinary-default-output', *base, '-o', 'ordinary.tsv')
         hits('ordinary.tsv', 'q1', 'ref1')
-        removed = run('removed-anchored-swipe', *base, '--anchored-swipe', '-o', 'removed.tsv', fail=True)
-        require('Invalid option' in removed and 'anchored-swipe' in removed,
-                'removed option must fail explicitly')
-        run('new-ext-coordinates', *base, '--new-ext', '--comp-based-stats', '0', '-o', 'coords.tsv',
-            '--outfmt', '6', 'qseqid', 'sseqid', 'qstart', 'qend')
-        rows = [row.split('\t') for row in Path('coords.tsv').read_text().splitlines()]
-        # Explicit experimental-interface boundary, not a claim that -k is honored.
-        require(sorted(rows) == [['q1', 'ref1', '1', '180'], ['q1', 'ref1_copy', '1', '180']],
-                'new-ext coordinate output/boundary changed; review upstream contract')
-        require('requires --comp-based-stats 0' in run('new-ext-cbs-guard', *base, '--new-ext', fail=True),
-                'new extension CBS guard missing')
-        require('do not require a traceback' in run('new-ext-traceback-guard', *base,
-                '--new-ext', '--comp-based-stats', '0', fail=True), 'new extension traceback guard missing')
-        require('does not support full matrix extension' in run('new-ext-full-guard', *base,
-                '--new-ext', '--comp-based-stats', '0', '--ext', 'full',
-                '--outfmt', '6', 'qseqid', 'sseqid', 'qstart', 'qend', fail=True), 'new extension full-matrix guard missing')
-        print('MIGRATION: --anchored-swipe was removed upstream; ordinary search passes. '
-              '--new-ext has separate CBS/traceback constraints and is not a drop-in replacement.')
-        print('KNOWN_EXPERIMENTAL_LIMITATION: --new-ext returns two synthetic hits despite '
-              '--max-target-seqs 1. Do not use it for production analysis; use ordinary search.')
+        require(len(Path('ordinary.tsv').read_text().splitlines()) == 1, 'ordinary target limit not honored')
+        for flag in ('--anchored-swipe', '--new-ext'):
+            removed = run('removed-' + flag[2:], *base, flag, '-o', 'removed.tsv', fail=True)
+            require('Invalid option' in removed and flag[2:] in removed, 'removed option did not fail explicitly: ' + flag)
+        print('MIGRATION: remove --new-ext and --anchored-swipe; ordinary search remains supported.')
     elif mode == 'translated':
         db()
         dna = ''.join(CODONS[letter] for letter in P1)
@@ -191,6 +190,45 @@ def main(mode):
         count = run('countdistinct', 'diamond', 'countdistinct', '--in', 'ref.faa', '--threads', '1', '-M', '128M')
         match = re.search(r'Distinct sequences \(estimate\): ([0-9.]+)', count)
         require('Sequences: 4' in count and match and 2.9 < float(match[1]) < 3.1, 'distinct sequence count')
+    elif mode == 'release229':
+        # Simulate an ordinary project update on a disposable copy, never a prepared library.
+        fixture()
+        dbpath = 'working reference.dmnd'
+        Path('first proteins.faa').write_text('metadata line before FASTA\n>first label\n' + P1 + '\n')
+        Path('more proteins.faa').write_text('>second label\n' + P2 + '\n')
+        run('make-named', 'diamond', 'makedb', '--in', 'first proteins.faa', '-d', dbpath, '--threads', '1')
+        Path('snapshot.dmnd').write_bytes(Path(dbpath).read_bytes())
+        pinned = hashlib.sha256(Path('snapshot.dmnd').read_bytes()).hexdigest()
+        run('append', 'diamond', 'makedb', '--append', '--in', 'more proteins.faa', '-d', dbpath, '--threads', '1')
+        run('read-appended', 'diamond', 'getseq', '-d', dbpath, '-o', 'all.faa')
+        require(read_fasta('all.faa') == [('first label', P1), ('second label', P2)], 'append changed the records')
+        run('snapshot-read', 'diamond', 'getseq', '-d', 'snapshot.dmnd', '-o', 'snapshot.faa')
+        require(read_fasta('snapshot.faa') == [('first label', P1)], 'snapshot export differs')
+        require(hashlib.sha256(Path('snapshot.dmnd').read_bytes()).hexdigest() == pinned, 'snapshot changed')
+        require(not Path(dbpath + '.append_backup').exists(), 'successful append left its backup')
+        run('search-appended', 'diamond', 'blastp', '-d', dbpath, '-q', 'more proteins.faa', '-o', 'new hits.tsv',
+            '--threads', '1', '--outfmt', '6', 'qseqid', 'sseqid')
+        require('second\tsecond' in Path('new hits.tsv').read_text(), 'appended record is not searchable')
+    elif mode == 'cluster-recovery':
+        fixture()
+        args = ['diamond', 'linclust', '-d', 'ref.faa', '--threads', '1', '--approx-id', '90', '-M', '128M']
+        run('uninterrupted', *args, '-o', 'control.tsv')
+        Path('checkpoint').mkdir()
+        partial = [*args, '--parallel-tmpdir', 'checkpoint', '-o', 'resumed.tsv']
+        run('single-step', *partial, '--single-step')
+        state = Path('checkpoint/diamond-tmp-2.2.9')
+        require((state / 'args').is_file() and not Path('resumed.tsv').exists(), 'expected incomplete checkpoint')
+        (state / 'stop').touch(exist_ok=False)
+        log = run('stopped', *partial)
+        require('Stop file' in log and not Path('resumed.tsv').exists(), 'controlled stop was ignored')
+        run('recover', 'diamond', 'recover', '--parallel-tmpdir', 'checkpoint')
+        require(not (state / 'stop').exists(), 'recovery did not clear stop')
+        run('continue', *partial)
+        wanted = sorted(Path('control.tsv').read_text().splitlines())
+        require(wanted and sorted(Path('resumed.tsv').read_text().splitlines()) == wanted, 'recovered memberships differ')
+        empty = Path('unused-state'); empty.mkdir()
+        bad = run('no-clustering-checkpoint', 'diamond', 'recover', '--parallel-tmpdir', str(empty), fail=True)
+        require('args' in bad, 'absent checkpoint not diagnosed')
     elif mode == 'self':
         db()
         run('self', 'diamond', 'blastp', '-d', 'ref', '--self', '-o', 'self.tsv', '--threads', '1',
@@ -225,22 +263,47 @@ def main(mode):
             (leaf / 'extra').touch()
             require('unexpected' in run('extra-file', *verify, fail=True), 'extra files accepted')
             (leaf / 'extra').unlink()
+            good_db = (leaf / 'reference.dmnd').read_bytes()
             (leaf / 'reference.dmnd').write_bytes(b'corrupt')
             require('checksum/size mismatch' in run('corruption', *verify, fail=True), 'corruption accepted')
             run('no-overwrite', *argv, fail=True)
             recipe['version'] = '2'; Path('recipe2.json').write_text(json.dumps(recipe))
             other = argv.copy(); other[other.index('--recipe') + 1] = 'recipe2.json'
+            require('checksum/size mismatch' in run('reject-new-beside-corrupt', *other, fail=True), 'bad sibling ignored')
+            require(not (root / 'synthetic--2').exists(), 'new member beside bad sibling')
+            (leaf / 'reference.dmnd').write_bytes(good_db)
+            run('prior-member-restored', *verify)
             (root / '.install.lock').mkdir(mode=0o700)
             require('lock exists' in run('lock', *other, fail=True), 'lock bypass')
             (root / '.install.lock').rmdir()
             recipe['files'][0]['sha256'] = '0' * 64
             Path('recipe2.json').write_text(json.dumps(recipe))
-            require('checksum/size mismatch' in run('bad-checksum', *other, fail=True), 'bad checksum accepted')
+            require('source checksum/size mismatch' in run('bad-checksum', *other, fail=True), 'bad checksum accepted')
             require(not (root / 'synthetic--2').exists(), 'partial member exposed')
             recipe['id'] = '../escape'; Path('recipe2.json').write_text(json.dumps(recipe))
             require('unsafe' in run('bad-ID', *other, fail=True), 'unsafe ID accepted')
             require(not (root / '.install.lock').exists(), 'lock leaked')
-            require(not list(root.glob('*.stage-*')), 'staging leaked')
+            require(not list(root.glob('.*.stage-*')), 'staging leaked')
+            older = root / '.prior.stage-saved'
+            older.mkdir()
+            (older / 'sentinel').write_text('retain')
+            clean_recipe = json.loads(Path('recipe.json').read_text())
+            clean_recipe['version'] = '3'
+            Path('recipe2.json').write_text(json.dumps(clean_recipe))
+            shim = Path('fail-bin'); shim.mkdir()
+            # A symlink to a shipped executable also works on a noexec /tmp.
+            # /bin/sh cannot open "makedb" as a script in this fresh stage.
+            (shim / 'diamond').symlink_to('/bin/sh')
+            diagnostic = run('child-error-cleanup', 'env', 'PATH=' + str(shim.resolve()) + ':' + os.environ['PATH'],
+                             *other, fail=True)
+            require(LAST_COMMAND[2] == 2 and 'stage=makedb exit=2' in diagnostic
+                    and 'makedb' in diagnostic, 'installer masked the child failure')
+            require(not (root / '.install.lock').exists() and not (root / 'synthetic--3').exists()
+                    and set(root.glob('.*.stage-*')) == {older}, 'failed install leaked or removed the wrong stage')
+            require((older / 'sentinel').read_text() == 'retain' and (leaf / 'manifest.json').read_bytes() == before,
+                    'previous member or private recovery data changed')
+            run('retry-after-failed-child', *other)
+            require('already complete:' in run('repeat-recovered-install', *other), 'recovered install not idempotent')
     else:
         raise ValueError('unknown mode: ' + mode)
     print('diamond-smoke: stage=' + mode + ' PASS')

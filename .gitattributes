@@ -1,0 +1,2 @@
+# Unified diff context starts with a space, including before an upstream tab or empty line.
+docker/patches/dmnd-getseq-delimiters.patch whitespace=-space-before-tab,-blank-at-eol,-blank-at-eof

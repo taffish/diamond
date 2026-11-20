@@ -1,59 +1,38 @@
 # taf-diamond
 
-`taf-diamond` packages [DIAMOND](https://github.com/bbuchfink/diamond) for TAFFISH.
+[DIAMOND 2.2.9](https://github.com/bbuchfink/diamond/releases/tag/v2.2.9) for TAFFISH.
+Tool `diamond`, wrapper `taf-diamond`, package `2.2.9-r1`, image
+`ghcr.io/taffish/diamond:2.2.9-r1`. Linux amd64 and arm64 use the same pinned
+source and packaging patch. Docker/Podman select their native image. The
+shared resource helper is optional; local search does not download anything.
 
-Package identity: tool `diamond`, command `taf-diamond`, version `2.2.8-r1`;
-image `ghcr.io/taffish/diamond:2.2.8-r1`; native platform `linux/amd64`.
-The wrapper is Apache-2.0; DIAMOND is GPL-3.0-or-later.
+## Changes from 2.2.8-r1
 
-## What This App Packages
-
-The unmodified official v2.2.8 Linux64 executable (runtime `diamond version
-2.2.8`, help banner `2.2.8.188`). A thin command-mode wrapper passes arguments
-to DIAMOND; the separate `diamond-db` helper prepares explicitly selected,
-fixed database/taxonomy resources without intercepting searches.
-
-Scope: protein and translated searches, database construction/inspection,
-clustering and representative FASTA, self-alignment, compressed inputs/outputs,
-DAA writing/viewing, and taxonomy-aware searches with matching resources.
-No production databases, trained models, GPU runtime, GUI or web service are
-bundled. Distributed clustering remains an upstream advanced interface; this
-release does not provide cluster orchestration or claim multi-node validation.
-
-## Changes and Migration from 2.2.7
-
-Upstream 2.2.8 improves clustering performance and reduces its temporary disk
-usage. The new `--kmer-prefilter` controls the aggressiveness of the 3-mer
-prefilter during linear clustering rounds at approximate identity >=70%.
-The default is 1.0; larger values can reject more near-threshold pairs, and a
-negative value disables this filter. It also depends on a coverage cutoff and
-is not used with `--mutual-cover`. Treat this as a scientific parameter, not
-a promise of identical clusters at different values. Production performance
-and clustering accuracy have not been benchmarked by this packaging task.
-
-The former `--anchored-swipe` option is **removed upstream**: delete it from old
-commands. In 2.2.5/2.2.7 it could silently yield empty default-format output;
-2.2.8 instead rejects the removed option. Ordinary search remains the recommended
-path. `--new-ext` is an upstream experimental extension pipeline, not a drop-in
-alias: it requires `--comp-based-stats 0`, output fields without traceback, and
-does not support full-matrix extension. The official 2.2.8 binary returns two
-synthetic hits with `--new-ext --max-target-seqs 1`; that cap is not honored in
-this path. Its upstream CMake test is commented out. **Avoid `--new-ext` for
-production analysis; use ordinary search.** Boundary probes document the
-behavior, not a fix or scientific qualification. Do not automatically substitute
-it into old commands or assume scientific equivalence.
-
-```sh
-taf-diamond diamond blastp -d reference -q query.faa -o hits.tsv
-taf-diamond diamond linclust -d proteins.faa -o clusters.tsv --reps reps.faa --approx-id 90 --kmer-prefilter 1.0
-```
-
-The 2.2.7 fix for `--reps` and full FASTA headers remains regression-tested,
-as do thread consistency on a tiny fixture and the older search interfaces.
-Results need not be byte-identical across algorithm releases: record the exact
-version and analysis parameters. See the
-[fixed upstream changelog](https://github.com/bbuchfink/diamond/blob/745cd3b275da3dfe0e4721b75420122daa7e4d07/src/ChangeLog)
-and [option definitions](https://github.com/bbuchfink/diamond/blob/745cd3b275da3dfe0e4721b75420122daa7e4d07/src/basic/config.cpp).
+- `makedb --append` adds records to a **writable** database. Keep the original
+  FASTA and an independent database backup. For immutable shared references,
+  prepare a new version instead. For project files, for example:
+  `cp reference.dmnd next.dmnd`, then
+  `taf-diamond diamond makedb --append --in more.faa -d next.dmnd`.
+- Upstream added recovery for shared-directory linear clustering. To checkpoint
+  a local test run, use `linclust --parallel-tmpdir checkpoint --single-step`
+  along with your ordinary input, output and clustering options. On interruption,
+  stop **all** workers first, leave the directory intact, and run
+  `taf-diamond diamond recover --parallel-tmpdir checkpoint` from the original
+  working directory. Then restart the original clustering command without
+  `--single-step`; `recover` alone does not finish the analysis. Use simple
+  filenames without whitespace in recorded arguments for this workflow.
+  This is not a cluster scheduler or a multi-node deployment guarantee.
+- The experimental `--new-ext` is no longer accepted. Remove it and
+  `--anchored-swipe` from old scripts; neither is an alias for ordinary search.
+  Other upstream changes are in the [fixed changelog](https://github.com/bbuchfink/diamond/blob/59dab9c4b2393f7657d0480f36d8f205f5d8cfac/src/ChangeLog).
+- In the unmodified official 2.2.8 and 2.2.9 binaries, `getseq` can append
+  a spurious residue to FASTA records read from a `.dmnd` database. This
+  package builds from source with [one I/O patch](docker/patches/dmnd-getseq-delimiters.patch):
+  the database field reader consumes, but does not copy, the format's delimiters.
+  Nothing trims valid terminal residues. The patch does not modify database
+  writing, search, scoring, masking, thresholds, or clustering algorithms.
+  Re-export from a trusted database or original FASTA if you need an exact
+  sequence from an older export; **do not strip the last letter by hand**.
 
 ## Installation and Command Mode
 
@@ -61,7 +40,7 @@ After publication:
 
 ```sh
 taf update
-taf install diamond 2.2.8-r1
+taf install diamond 2.2.9-r1
 taf-diamond --help
 taf-diamond --version
 taf-diamond diamond version
@@ -93,9 +72,8 @@ taf-diamond diamond view -a matches.daa -o viewed.tsv
 ```
 
 References are protein FASTA; `blastp` queries are proteins, `blastx` queries
-are nucleotide FASTA/FASTQ. Gzip input/output is supported. The official Linux64
-binary's direct `--compress zstd` path instead writes plain text with a `.zst`
-suffix in the tested official builds; do not use that option or assume the suffix
+are nucleotide FASTA/FASTQ. Gzip input/output is supported. As in the upstream default build,
+direct `--compress zstd` is not enabled; a `.zst` filename may contain plain text; do not use that option or assume the suffix
 proves compression. Direct zstd input is not promised either. Use the separately
 packaged `zstd` executable, whose real compression/magic bytes and round trip are
 tested, or use `--compress 1` for upstream gzip output:
@@ -125,47 +103,28 @@ Use matching accession-to-taxid mapping and nodes/names when constructing
 taxonomy-enabled databases. A different reference release or taxonomy mapping
 can change scientific results; resource preparation never chooses them for you.
 
-## Container Contents and Provenance
+## Build, provenance and backends
 
-- `diamond`: official CPU executable, with no local algorithm patches.
-- `diamond-db`: Python recipe installer/verifier.
-- Python 3, curl/CA certificates, gzip, zstd and standard Debian shell tools.
-- Upstream README, CITATION, TRADEMARKS, changelog, full GPL license and embedded
-  vendored source notices under `/opt/diamond/share/`.
-- Distribution dependency copyright notices under `/usr/share/doc/`.
+Upstream commit: `59dab9c4b2393f7657d0480f36d8f205f5d8cfac`.
+Source archive SHA256: `9c7e71a096c2a722b2f5d8c0b17866568b58c672c702492b8e8dfbce57472d66`.
+The source, its checksum, the exact [patch](docker/patches/dmnd-getseq-delimiters.patch)
+and the [Dockerfile](docker/Dockerfile) identify the build. Use the same default
+upstream CMake Release options for both architectures. The runtime has DIAMOND,
+Python 3, `diamond-db`, curl with CA certificates, gzip and zstd, without the
+compiler or build tree. Patch and build identity are in `/opt/diamond/share/doc/`,
+with upstream GPL and vendored notices in `/opt/diamond/share/licenses/`.
+The base digest and upstream checksum are fixed; Debian package indexes and
+GitHub asset availability may change. Do not bypass checks to rebuild.
 
-The pinned Debian 12 slim base has a separate download/builder stage. Runtime
-has no compiler, build tree or downloaded source archives; apt caches are
-removed in the installing layer. Original vendored files are retained as legal
-notices because several libraries embed their license in source headers.
-The official binary's runtime library closure is checked with `ldd`; upstream
-build-time BLAST/zlib/zstd integration is not a requirement for external BLAST
-executables during the packaged, tested core operations. This is provenance of
-the released binary, not a claim of bit-reproducibly rebuilding upstream's
-compiler toolchain.
-
-Fixed identities in `/opt/diamond/share/doc/source.txt`:
-
-- upstream commit: `745cd3b275da3dfe0e4721b75420122daa7e4d07`
-- binary SHA256: `33a765d192ae4f5b388f15fe2e7c23d3aaea0f9e3f6872efe8c324aec261fbc7`
-- source SHA256: `a9cc37bd955fa7ed25447278a0b4f97e7036a9abd64f60e6565a56c28219c54c`
-
-## Backend Usage and Capability Matrix
-
-| Capability | Docker | Podman | Apptainer |
+| Backend | Native validation target | Writable preparation | Ordinary reuse |
 | --- | --- | --- | --- |
-| Native Linux runtime | amd64 | amd64 | x86_64 Linux, read-only SIF |
-| arm64 host | Requires configured amd64 emulation | Requires configured amd64 emulation | This amd64 package cannot run natively; use Docker/Podman emulation |
-| Select backend | `TAFFISH_CONTAINER_BACKEND=docker` | `TAFFISH_CONTAINER_BACKEND=podman` | `TAFFISH_CONTAINER_BACKEND=apptainer` |
-| Explicit writable resource install | `-v ROOT:/db-install`, matching UID/GID | `-v ROOT:/db-install`, keep-id | `--bind ROOT:/db-install`, caller UID |
-| Read-only resource reuse | `-v ROOT:/db:ro` | `-v ROOT:/db:ro` | `--bind ROOT:/db:ro` |
+| Docker | Linux amd64 / arm64 | Bind the installer-owned root; use matching UID/GID | Discovered root, read-only |
+| Podman | Linux amd64 / arm64 | Bind the root with `--userns keep-id` | Discovered root, read-only |
+| Apptainer | x86_64 Linux, read-only SIF | Bind the root; runs as caller | Discovered root, read-only |
 
-The wrapper already requests `--platform linux/amd64` for Docker/Podman.
-Upstream source has other architecture paths, but this release deliberately
-retains the official Linux64 asset scheme; it does not declare native arm64.
-No GUI/GPU/device/port flags are needed. Docker/Podman optional run policy uses
-`TAFFISH_DOCKER_RUN_ARGS`/`TAFFISH_PODMAN_RUN_ARGS`; Apptainer uses
-`TAFFISH_APPTAINER_RUN_ARGS`. Commands for each backend appear in installed help.
+Select a backend with `TAFFISH_CONTAINER_BACKEND=docker`, `podman`, or
+`apptainer`. Their run-argument variables are shown below. No ports, display,
+GPU devices, or external services are required.
 
 ## Reusable Resources: Explicit Recipe + Shared Root
 
@@ -235,14 +194,14 @@ Then use exactly one matching backend setup from the following:
 DBROOT="$HOME/.local/share/taffish/databases/diamond"
 mkdir -p "$DBROOT"
 
-TAFFISH_CONTAINER_BACKEND=docker TAFFISH_DOCKER_RUN_ARGS="--user $(id -u):$(id -g) -v $DBROOT:/db-install" taf-diamond diamond-db install --recipe recipe.json --db-root /db-install --rights-reviewed --dry-run
-TAFFISH_CONTAINER_BACKEND=podman TAFFISH_PODMAN_RUN_ARGS="--userns keep-id -v $DBROOT:/db-install" taf-diamond diamond-db install --recipe recipe.json --db-root /db-install --rights-reviewed --dry-run
-TAFFISH_CONTAINER_BACKEND=apptainer TAFFISH_APPTAINER_RUN_ARGS="--bind $DBROOT:/db-install" taf-diamond diamond-db install --recipe recipe.json --db-root /db-install --rights-reviewed --dry-run
+TAFFISH_DIAMOND_DB_AUTO_MOUNT=0 TAFFISH_CONTAINER_BACKEND=docker TAFFISH_DOCKER_RUN_ARGS="--user $(id -u):$(id -g) -v '$DBROOT:/db-install'" taf-diamond diamond-db install --recipe recipe.json --db-root /db-install --rights-reviewed --dry-run
+TAFFISH_DIAMOND_DB_AUTO_MOUNT=0 TAFFISH_CONTAINER_BACKEND=podman TAFFISH_PODMAN_RUN_ARGS="--userns keep-id -v '$DBROOT:/db-install'" taf-diamond diamond-db install --recipe recipe.json --db-root /db-install --rights-reviewed --dry-run
+TAFFISH_DIAMOND_DB_AUTO_MOUNT=0 TAFFISH_CONTAINER_BACKEND=apptainer TAFFISH_APPTAINER_RUN_ARGS="--bind '$DBROOT:/db-install'" taf-diamond diamond-db install --recipe recipe.json --db-root /db-install --rights-reviewed --dry-run
 ```
 
 Review the plan and remove `--dry-run` to explicitly download/build. Add
 `--source-dir sources` to import already-acquired files offline, with the same
-size/hash checks. `--reserve-gb` defaults to 10 GiB beyond download bytes;
+size/hash checks. `--reserve-gb` defaults to 10 GiB beyond input staging and uncached download bytes;
 increase it for expanded taxonomy, database construction and large temporary
 files. The helper checks initial space and each taxonomy extraction, but cannot
 predict every upstream makedb allocation. Interrupted network transfers retain
@@ -258,23 +217,45 @@ elevate privileges or change system directories.
 Site ownership/permission guarantees are qualified on native Linux. Desktop VM
 shared filesystems can present modes differently from macOS; audit permissions
 inside the selected engine as well as on the host, and retain read-only binds.
+For example, a file changed to 0666 on macOS may still appear as 0644 inside
+Docker Desktop. Automatic discovery checks the actual host; a manual in-container
+verify alone cannot attest to host sharing permissions on Desktop.
+
+Analysis checks the selected physical root and its **entire** visible library
+against recipes, inventories and checksums, then exposes it read-only at
+`/resources/diamond`. It never injects `-d` or downloads a missing file.
+Selection order: explicit absolute `TAFFISH_DIAMOND_DB_PATH`, personal root,
+`/usr/local/share/taffish/databases/diamond`, then `/opt/taffish/databases/diamond`.
+The first existing but invalid root fails; there is no silent fallback.
+A valid root symlink is resolved to its physical directory. Dangling links or
+symlink payloads are rejected. This host-side verification needs Python 3 and
+reads all selected resources; for workflows not using the library, set
+`TAFFISH_DIAMOND_DB_AUTO_MOUNT=0`. Use that same setting during installation
+or deliberate manual binds, especially with an empty/incomplete default root.
 
 ```sh
 UNIT=selected-proteins--FIXED_RELEASE
-TAFFISH_CONTAINER_BACKEND=docker TAFFISH_DOCKER_RUN_ARGS="-v $DBROOT:/db:ro" taf-diamond diamond blastp -d "/db/$UNIT/reference.dmnd" -q query.faa -o hits.tsv
-TAFFISH_CONTAINER_BACKEND=podman TAFFISH_PODMAN_RUN_ARGS="-v $DBROOT:/db:ro" taf-diamond diamond blastp -d "/db/$UNIT/reference.dmnd" -q query.faa -o hits.tsv
-TAFFISH_CONTAINER_BACKEND=apptainer TAFFISH_APPTAINER_RUN_ARGS="--bind $DBROOT:/db:ro" taf-diamond diamond blastp -d "/db/$UNIT/reference.dmnd" -q query.faa -o hits.tsv
+taf-diamond diamond-db list --db-root /resources/diamond
+taf-diamond diamond-db verify --db-root /resources/diamond --id "$UNIT"
+taf-diamond diamond blastp -d "/resources/diamond/$UNIT/reference.dmnd" -q query.faa -o hits.tsv
 ```
 
-With the same bind, use `taf-diamond diamond-db verify --db-root /db --id "$UNIT"`.
-Add `--taxdump "/db/$UNIT"` for a separate taxonomy lookup when needed.
-The selected policy is **explicit path + shared root**, not automatic discovery
-or argument injection: there is no hidden home/site search priority. Override by
-changing `DBROOT`, its actual bind and `-d`; disable exposure by omitting that
-bind. Missing requested members fail, never silently search another root or
-download. Resolve host symlinks to a physical directory before binding it.
-For spaces in host roots, preserve literal quoting in the backend run-argument
-string as well as in wrapper arguments.
+A prebuilt member uses its supplied filename, not necessarily `reference.dmnd`.
+Use `--taxdump "/resources/diamond/$UNIT"` for matching separate taxonomy files.
+For a verified manual read-only bind (for example without host Python), set:
+
+```sh
+export TAFFISH_DIAMOND_DB_AUTO_MOUNT=0
+TAFFISH_CONTAINER_BACKEND=docker TAFFISH_DOCKER_RUN_ARGS="-v '$DBROOT:/db:ro'" taf-diamond diamond-db verify --db-root /db --id "$UNIT"
+TAFFISH_CONTAINER_BACKEND=podman TAFFISH_PODMAN_RUN_ARGS="-v '$DBROOT:/db:ro'" taf-diamond diamond-db verify --db-root /db --id "$UNIT"
+TAFFISH_CONTAINER_BACKEND=apptainer TAFFISH_APPTAINER_RUN_ARGS="--bind '$DBROOT:/db:ro'" taf-diamond diamond-db verify --db-root /db --id "$UNIT"
+unset TAFFISH_DIAMOND_DB_AUTO_MOUNT
+```
+
+Use the same bind with `-d "/db/$UNIT/reference.dmnd"` for analysis. Quote both
+shell layers for spaces in the host root (the inner single quotes are literal);
+choose a path without bind separators, colons or commas, or literal single quotes
+when using these copyable examples.
 
 Installation locks prevent concurrent cooperating installers. A complete member
 is staged, checked, then atomically promoted without overwriting an existing ID.
@@ -306,43 +287,21 @@ port availability is implied. Use their separately installed applications for
 downstream interactive analysis. Development-only upstream EXTRA commands are
 not supplied by the official release binary.
 
-## Testing
+## Verification boundary
 
-The manifest contains 12 command-existence and 11 independent test commands:
-provenance, identity, interfaces, tiny build-time search, protein/gzip/zstd/DAA,
-translated FASTA/FASTQ, clustering/full representatives/thread consistency,
-self-search, taxonomy, resource integrity, and the removed-option/new-extension
-migration boundary. Each test uses a fresh offline container and unique temporary data.
+Runtime checks compare complete exported titles and residues, including genuine
+terminal Y residues, wrap boundaries, selected records and appended databases.
+Separate checks exercise ordinary searches, translated inputs, representative
+FASTA, DAA, gzip/zstd boundaries, checkpoint/resume, and optional small
+checksummed resource libraries. Large reference downloads, performance,
+scientific accuracy and multi-node deployments are outside this acceptance.
+The Docker build itself checks stable version and library availability; the
+functional checks run against the built images.
 
-The current 2.2.8-r1 candidate passed 115 exact checks on native x86_64 Linux:
-Docker and Podman normal/read-only roots plus an actual read-only Apptainer SIF
-from the same OCI. These include explicit upstream limitation receipts, not
-claims that experimental `--new-ext` or direct zstd behavior was repaired.
-Three generated-wrapper runs passed 105 checks, including literal quoted paths,
-ordinary-user outputs, read-only input/database binds and writable installation.
-
-A synthetic root-owned database was installed once and reused by ordinary users
-on all three backends, with write denial and a second numeric UID checked.
-Those 19 functional/permission and 14 exact cleanup checks passed. Each backend
-also passed interrupted HTTPS/Range resumption and visible original-exit-code
-failure tests (six supplemental checks). No real system database directory was
-changed. These are engineering fixtures, not production database or scientific
-accuracy validation. Native arm64 is not declared.
-
-On an ARM64 Mac, Podman passed 37 additional AMD64-emulated wrapper checks on
-the same OCI. Docker's emulated run passed its first 12 checks, then the host
-Docker Desktop engine became unavailable; that combination is **not separately
-validated**, not PASS. Use the tested Podman emulation or native x86_64 Linux.
-This host-engine failure does not replace or negate native Linux Docker evidence;
-no native arm64 or ARM Apptainer support is claimed.
-
-The final native amd64 image is 157,706,252 bytes (about 150 MiB); DIAMOND,
-helpers and retained upstream notices occupy about 30 MiB, Python about 27 MiB.
-No compiler, downloaded source archive, apt package cache or runtime Python
-bytecode cache is required. Debian legal notices remain in the image.
-Build-time checks use stable help/version, library closure and a tiny search,
-not pager/terminal rendering or the complete runtime regression suite.
-See `release.md` and the Hub maintenance handoff for this candidate's receipts.
+The generated wrapper was tested natively on x86_64 Linux with Docker, Podman
+and Apptainer, and on ARM64 with Docker and Podman. Docker reports 140.3 MB for
+the amd64 image (157.7 MB for 2.2.8-r1) and 161.5 MB for arm64. These are
+uncompressed image sizes, not download sizes.
 
 ## License and Citation
 
