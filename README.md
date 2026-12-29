@@ -1,12 +1,37 @@
-# taf-diamond
+# DIAMOND
 
-[DIAMOND 2.2.9](https://github.com/bbuchfink/diamond/releases/tag/v2.2.9) for TAFFISH.
-Tool `diamond`, wrapper `taf-diamond`, package `2.2.9-r1`, image
-`ghcr.io/taffish/diamond:2.2.9-r1`. Linux amd64 and arm64 use the same pinned
-source and packaging patch. Docker/Podman select their native image. The
-shared resource helper is optional; local search does not download anything.
+DIAMOND searches protein databases with protein or translated DNA queries and can also cluster protein sequences.
 
-## Changes from 2.2.8-r1
+> If you use TAFFISH in your research, please [cite the TAFFISH paper](https://doi.org/10.1093/bioinformatics/btag825).
+
+**TAFFISH Tool** · `diamond` · `2.2.9-r1` · [Upstream](https://github.com/bbuchfink/diamond) · [TAFFISH Hub](https://taffish.github.io/en/apps/diamond/2.2.9-r1/)
+
+**[Installation](#installation) · [Quick Start](#quick-start) · [Usage](#usage) · [Inputs and Outputs](#inputs-and-outputs) · [Technical Details](#technical-details) · [Citation](#license-and-citation)**
+
+## Installation
+
+New to TAFFISH? [Install TAFFISH](https://github.com/taffish/taffish-docs/blob/main/en/quick-start.en.md#install-taffish) and prepare a supported container backend first.
+
+Container platforms: `linux/amd64`, `linux/arm64`.
+
+```sh
+taf update
+taf install diamond 2.2.9-r1
+```
+
+## Quick Start
+
+Run from a writable directory with the protein FASTA `proteins.faa` and no existing `reference.dmnd` file.
+
+```sh
+taf-diamond-v2.2.9-r1 diamond makedb --in proteins.faa -d reference --threads 8
+```
+
+Look for the new DIAMOND database `reference.dmnd`. The command builds the database without searching it.
+
+## Usage
+
+### Changes from 2.2.8-r1
 
 - `makedb --append` adds records to a **writable** database. Keep the original
   FASTA and an independent database backup. For immutable shared references,
@@ -34,9 +59,9 @@ shared resource helper is optional; local search does not download anything.
   Re-export from a trusted database or original FASTA if you need an exact
   sequence from an older export; **do not strip the last letter by hand**.
 
-## Installation and Command Mode
+### Installation and Command Mode
 
-After publication:
+Install this release from TAFFISH Hub:
 
 ```sh
 taf update
@@ -47,7 +72,7 @@ taf-diamond diamond version
 taf-diamond diamond help
 ```
 
-Before publication, maintainers can use `taf install --from .` in this
+For local testing, maintainers can use `taf install --from .` in this
 checkout. Wrapper `--help`, `--version` and `--compile` describe TAFFISH.
 The first non-option argument selects an in-container executable, so use
 `taf-diamond diamond blastp ...`, not `taf-diamond blastp ...`.
@@ -55,7 +80,7 @@ DIAMOND uses `version` and `help` subcommands; do not rely on `--version`.
 `taf-diamond diamond blastp` lists that command's options, then reports missing
 required inputs with a nonzero exit.
 
-## Usage, Inputs and Outputs
+### Usage, Inputs and Outputs
 
 ```sh
 taf-diamond diamond makedb --in proteins.faa -d reference --threads 8
@@ -103,7 +128,35 @@ Use matching accession-to-taxid mapping and nodes/names when constructing
 taxonomy-enabled databases. A different reference release or taxonomy mapping
 can change scientific results; resource preparation never chooses them for you.
 
-## Build, provenance and backends
+### TAFFISH help
+
+```sh
+taf-diamond-v2.2.9-r1 --help
+```
+
+See [this release on TAFFISH Hub](https://taffish.github.io/en/apps/diamond/2.2.9-r1/) for the original help and, where available, structured guides, parameters and command previews.
+
+## Inputs and Outputs
+
+Protein FASTA is the source for a reusable `.dmnd` database. Search results can be tabular hits or a `.daa` alignment archive. Clustering produces a membership table and, optionally, representative sequences in FASTA format.
+
+## Technical Details
+
+Release: [v2.2.9-r1](https://github.com/taffish/diamond/tree/v2.2.9-r1) · [Package manifest](https://github.com/taffish/diamond/blob/1285a6f03f096657fd65479e0263f5ebfa3174b0/taffish.toml) · Image: `ghcr.io/taffish/diamond:2.2.9-r1`
+
+<details>
+<summary>Package overview</summary>
+
+[DIAMOND 2.2.9](https://github.com/bbuchfink/diamond/releases/tag/v2.2.9) for TAFFISH.
+Tool `diamond`, wrapper `taf-diamond`, package `2.2.9-r1`, image
+`ghcr.io/taffish/diamond:2.2.9-r1`. Linux amd64 and arm64 use the same pinned
+source and packaging patch. Docker/Podman select their native image. The
+shared resource helper is optional; local search does not download anything.
+
+</details>
+
+<details>
+<summary>Build, provenance and backends</summary>
 
 Upstream commit: `59dab9c4b2393f7657d0480f36d8f205f5d8cfac`.
 Source archive SHA256: `9c7e71a096c2a722b2f5d8c0b17866568b58c672c702492b8e8dfbce57472d66`.
@@ -126,7 +179,10 @@ Select a backend with `TAFFISH_CONTAINER_BACKEND=docker`, `podman`, or
 `apptainer`. Their run-argument variables are shown below. No ports, display,
 GPU devices, or external services are required.
 
-## Reusable Resources: Explicit Recipe + Shared Root
+</details>
+
+<details>
+<summary>Reusable Resources: Explicit Recipe + Shared Root</summary>
 
 Resource units are a pinned protein FASTA (optionally with matching taxonomy),
 a prebuilt database, or selected taxonomy files—not an entire evolving
@@ -275,7 +331,10 @@ intended site sharing, not a license grant. Login/individual-license resources
 must use an authorized acquisition and are not made publicly shareable by this
 helper. No complete NR/UniRef/production taxonomy download is claimed validated.
 
-## GUI and Other Boundaries
+</details>
+
+<details>
+<summary>GUI and Other Boundaries</summary>
 
 Intake includes the release's CMake/entrypoint and recommended installation,
 not just executable names. DIAMOND is a C++ CLI, with no GUI extra, plugin
@@ -287,7 +346,10 @@ port availability is implied. Use their separately installed applications for
 downstream interactive analysis. Development-only upstream EXTRA commands are
 not supplied by the official release binary.
 
-## Verification boundary
+</details>
+
+<details>
+<summary>Verification boundary</summary>
 
 Runtime checks compare complete exported titles and residues, including genuine
 terminal Y residues, wrap boundaries, selected records and appended databases.
@@ -303,7 +365,13 @@ and Apptainer, and on ARM64 with Docker and Podman. Docker reports 140.3 MB for
 the amd64 image (157.7 MB for 2.2.8-r1) and 161.5 MB for arm64. These are
 uncompressed image sizes, not download sizes.
 
+</details>
+
 ## License and Citation
+
+TAFFISH packaging: `Apache-2.0`.
+
+Upstream license information: GPL-3.0-or-later.
 
 TAFFISH packaging: Apache-2.0. Bundled DIAMOND: GPL-3.0-or-later; retain upstream
 and vendored notices when redistributing. Debian dependencies retain their own
@@ -315,3 +383,7 @@ scale using DIAMOND*, Nature Methods (2021),
 For DeepClust, see Buchfink and colleagues, *Clustering the protein universe
 of life using DIAMOND DeepClust*, Nature Methods (2026),
 [doi:10.1038/s41592-026-03030-z](https://doi.org/10.1038/s41592-026-03030-z).
+
+### Citing TAFFISH
+
+Han K et al. [TAFFISH: shell-native command-level reproducibility for bioinformatics](https://doi.org/10.1093/bioinformatics/btag825). *Bioinformatics*. 2026;42(12):btag825.
