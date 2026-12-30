@@ -8,6 +8,10 @@ DIAMOND searches protein databases with protein or translated DNA queries and ca
 
 **[Installation](#installation) · [Quick Start](#quick-start) · [Usage](#usage) · [Inputs and Outputs](#inputs-and-outputs) · [Technical Details](#technical-details) · [Citation](#license-and-citation)**
 
+## What's Included
+
+DIAMOND 2.2.9 provides `diamond` for protein and translated searches, database creation and clustering. Name `diamond-db` after the launcher to manage separate reference data. This helper can download resources or install from local files. Searches use local data.
+
 ## Installation
 
 New to TAFFISH? [Install TAFFISH](https://github.com/taffish/taffish-docs/blob/main/en/quick-start.en.md#install-taffish) and prepare a supported container backend first.
